@@ -102,8 +102,9 @@ def main() -> None:
 
     android = ROOT / "apps/harness/mobile/android/app/src/main/res"
     harness = master_body("harness")
-    # Android adaptive icons reserve the outer area for launcher masks and motion.
-    foreground = canvas(1024, 1024, f'<g transform="translate(512 512) scale(.72) translate(-512 -512)">{harness}</g>')
+    # The launcher crops each 108dp adaptive layer to a 72dp masked viewport.
+    # Keep the glyph about 48dp wide, with extra breathing room in circular masks.
+    foreground = canvas(1024, 1024, f'<g transform="translate(512 512) scale(.60) translate(-512 -512)">{harness}</g>')
     round_icon = canvas(1024, 1024, '<circle cx="512" cy="512" r="512" fill="#161616"/>' + f'<g transform="translate(512 512) scale(.82) translate(-512 -512)">{harness}</g>')
     rounded = (dock / "harness-dock-dark.svg").read_text(encoding="utf-8")
     for density, icon_size, foreground_size in [
