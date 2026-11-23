@@ -1,7 +1,6 @@
 import { getModelContextLimit } from "../src/lib/model-context";
 import { isTelemetryEvent, summarizeTelemetry } from "../src/lib/chat-telemetry";
-import { BROWSER_PARTITION, applyBrowserContentsPolicy, applyBrowserSessionPolicy } from "./browser/guest-policy";
-import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme, powerSaveBlocker, Notification, protocol, net, session, safeStorage } from "electron";
+import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme, powerSaveBlocker, Notification, protocol, net, safeStorage } from "electron";
 import { pathToFileURL } from "node:url";
 
 // Register custom protocol scheme for safe local file serving (images/attachments in brain)
@@ -973,13 +972,13 @@ function createWindow() {
 }
 
 app.on("web-contents-created", (_event, contents) => {
-  applyBrowserContentsPolicy(contents, (url) => browserController.assertNavigationAllowed(url));
+  // Embedded browsing runs in the isolated agent-browser daemon; block <webview> attachment in renderer.
+  contents.on("will-attach-webview", (event) => {
+    event.preventDefault();
+  });
 });
 
 app.whenReady().then(() => {
-  // Default-deny permission policy for the embedded browser partition.
-  // Registered here (ready-scoped) because session.fromPartition() throws before app ready.
-  applyBrowserSessionPolicy(session.fromPartition(BROWSER_PARTITION), (url) => browserController.assertNavigationAllowed(url));
 
   // Register const-file:// protocol handler for rendering local media & brain attachments safely
   protocol.handle("const-file", (request) => {
@@ -4022,7 +4021,7 @@ async function resolveLlmExecutionRoute(
   handleDesktopIpc(
     "browser:register-tab",
     async (_event, payload: { tabId: string; guestContentsId: number; conversationId?: string }) => {
-      browserController.inSession(payload.conversationId, () => browserController.registerWebview(payload.tabId, payload.guestContentsId));
+      browserController.inSession(payload.conversationId, () => browserController.registerTab(payload.tabId, payload.guestContentsId));
       return true;
     }
   );
@@ -4038,7 +4037,7 @@ async function resolveLlmExecutionRoute(
   });
 
   handleDesktopIpc("browser:unregister-tab", async (_event, tabId: string, guestContentsId?: number) => {
-    browserController.forTab(tabId, () => browserController.unregisterWebview(tabId, guestContentsId));
+    browserController.forTab(tabId, () => browserController.unregisterTab(tabId, guestContentsId));
     return true;
   });
 

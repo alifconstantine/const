@@ -700,8 +700,7 @@ export class AgentBrowserController {
     return true;
   }
 
-  // Legacy-compatible registration shims (no-op for webContentsId since we use agent-browser)
-  public registerWebview(tabId: string, _guestContentsId?: number): void {
+  public registerTab(tabId: string, _guestContentsId?: number): void {
     const conversationId = this.currentConversationId();
     if (!this.tabs.has(tabId)) {
       const now = Date.now();
@@ -722,7 +721,7 @@ export class AgentBrowserController {
     if (conversationId) this.activeTabByConversation.set(conversationId, tabId);
   }
 
-  public unregisterWebview(tabId: string, _guestContentsId?: number): void {
+  public unregisterTab(tabId: string, _guestContentsId?: number): void {
     void this.closeTab(tabId);
   }
 

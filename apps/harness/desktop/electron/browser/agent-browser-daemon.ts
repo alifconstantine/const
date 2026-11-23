@@ -26,6 +26,12 @@ export interface AgentBrowserDaemonOptions {
   streamQuality?: number;
   /** Optional custom executable path for testing or explicit Chrome/Edge override. */
   executablePath?: string;
+  /** Optional override for the daemon binary path (primarily for testing). */
+  binaryPath?: string;
+  /** Maximum milliseconds to wait for daemon socket readiness (default: 15_000). */
+  startupTimeoutMs?: number;
+  /** Optional spawn implementation override for testing. */
+  spawnImpl?: typeof spawn;
 }
 
 const DEFAULT_CHROME_ARGS = [
@@ -44,25 +50,40 @@ function defaultDesktopChromeUserAgent(): string {
   return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
 }
 
+export interface ResolveAgentBrowserOptions {
+  envOverride?: string;
+  resourcesPath?: string;
+  cwd?: string;
+  requireResolve?: (id: string) => string;
+}
+
 /**
  * Resolve the platform-specific native `agent-browser` binary across dev,
  * pnpm workspace, and packaged Electron (`app.asar.unpacked`) layouts.
  */
-export function resolveAgentBrowserBinary(): string {
-  const override = process.env.CONST_AGENT_BROWSER_BIN?.trim();
+export function resolveAgentBrowserBinary(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  options: ResolveAgentBrowserOptions = {},
+): string {
+  const override = (options.envOverride ?? process.env.CONST_AGENT_BROWSER_BIN)?.trim();
   if (override && fs.existsSync(override)) return override;
 
-  const platform = process.platform;
-  const arch = process.arch;
   const isWin = platform === "win32";
   const ext = isWin ? ".exe" : "";
+  const resolvePkg = options.requireResolve ?? requireFromHere.resolve;
 
   const candidates: string[] = [];
 
   // 1. Platform optionalDependency package (@agent-browser/cli-<target>)
   const pkgCandidates: string[] = [];
-  if (platform === "win32" && arch === "x64") {
-    pkgCandidates.push("@agent-browser/cli-win32-x64-msvc");
+  if (platform === "win32") {
+    if (arch === "arm64") {
+      // Prefer a native ARM64 build if present; otherwise fall back to x64 via Windows ARM64 emulation.
+      pkgCandidates.push("@agent-browser/cli-win32-arm64-msvc", "@agent-browser/cli-win32-x64-msvc");
+    } else if (arch === "x64") {
+      pkgCandidates.push("@agent-browser/cli-win32-x64-msvc");
+    }
   } else if (platform === "darwin" && arch === "arm64") {
     pkgCandidates.push("@agent-browser/cli-darwin-arm64");
   } else if (platform === "darwin" && arch === "x64") {
@@ -75,7 +96,7 @@ export function resolveAgentBrowserBinary(): string {
 
   for (const pkgName of pkgCandidates) {
     try {
-      const pkgJsonPath = requireFromHere.resolve(`${pkgName}/package.json`);
+      const pkgJsonPath = resolvePkg(`${pkgName}/package.json`);
       const pkgDir = path.dirname(pkgJsonPath);
       const binName = `agent-browser${ext}`;
       candidates.push(path.join(pkgDir, binName));
@@ -92,28 +113,43 @@ export function resolveAgentBrowserBinary(): string {
   }
 
   // 2. Main `agent-browser` package bin/ directory
-  try {
-    const mainPkgPath = requireFromHere.resolve("agent-browser/package.json");
-    const mainDir = path.dirname(mainPkgPath);
-    const binDir = path.join(mainDir, "bin");
-    const platformName = `agent-browser-${platform}-${arch}${ext}`;
-    candidates.push(path.join(binDir, platformName));
-    candidates.push(path.join(binDir, `agent-browser${ext}`));
+  const binNames =
+    platform === "win32" && arch === "arm64"
+      ? [`agent-browser-win32-arm64${ext}`, `agent-browser-win32-x64${ext}`, `agent-browser${ext}`]
+      : [`agent-browser-${platform}-${arch}${ext}`, `agent-browser${ext}`];
+
+  const pushBinDirCandidates = (binDir: string) => {
+    for (const name of binNames) {
+      candidates.push(path.join(binDir, name));
+    }
     const unpackedBinDir = binDir.replace(/app\.asar([\\/])/, "app.asar.unpacked$1");
     if (unpackedBinDir !== binDir) {
-      candidates.push(path.join(unpackedBinDir, platformName));
-      candidates.push(path.join(unpackedBinDir, `agent-browser${ext}`));
+      for (const name of binNames) {
+        candidates.push(path.join(unpackedBinDir, name));
+      }
     }
+  };
+
+  try {
+    const mainPkgPath = resolvePkg("agent-browser/package.json");
+    pushBinDirCandidates(path.join(path.dirname(mainPkgPath), "bin"));
   } catch {
     // Ignore if package resolution fails in unusual bundling environments.
   }
 
-  // 3. Packaged Electron extraResources fallback
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  // 3. Packaged Electron extraResources & asarUnpack fallbacks
+  const resourcesPath =
+    options.resourcesPath ?? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
+    pushBinDirCandidates(path.join(resourcesPath, "app.asar.unpacked", "node_modules", "agent-browser", "bin"));
     candidates.push(path.join(resourcesPath, "agent-browser", `agent-browser${ext}`));
     candidates.push(path.join(resourcesPath, "native", "agent-browser", `agent-browser${ext}`));
   }
+
+  // 4. Local dev workspace fallbacks
+  const cwd = options.cwd ?? process.cwd();
+  pushBinDirCandidates(path.join(cwd, "node_modules", "agent-browser", "bin"));
+  pushBinDirCandidates(path.join(cwd, "apps", "harness", "desktop", "node_modules", "agent-browser", "bin"));
 
   for (const candidate of candidates) {
     try {
@@ -160,6 +196,9 @@ export class AgentBrowserDaemon {
   private readonly chromeArgs: string[];
   private readonly streamQuality: number;
   private readonly executablePath?: string;
+  private readonly binaryPath?: string;
+  private readonly startupTimeoutMs: number;
+  private readonly spawnImpl: typeof spawn;
 
   private child: ChildProcess | null = null;
   private startPromise: Promise<void> | null = null;
@@ -176,6 +215,9 @@ export class AgentBrowserDaemon {
     this.chromeArgs = options.chromeArgs?.length ? [...options.chromeArgs] : [...DEFAULT_CHROME_ARGS];
     this.streamQuality = options.streamQuality ?? 72;
     this.executablePath = options.executablePath;
+    this.binaryPath = options.binaryPath;
+    this.startupTimeoutMs = Math.max(100, options.startupTimeoutMs ?? 15_000);
+    this.spawnImpl = options.spawnImpl ?? spawn;
   }
 
   private sidecarPath(ext: string): string {
@@ -267,7 +309,7 @@ export class AgentBrowserDaemon {
   private cleanupStaleSidecars(): void {
     const pid = this.readPid();
     if (pid && isProcessAlive(pid)) return;
-    for (const ext of ["pid", "port", "sock", "stream", "version", "engine", "provider", "extensions"]) {
+    for (const ext of ["pid", "port", "sock", "stream", "lock", "version", "engine", "provider", "extensions"]) {
       try {
         fs.rmSync(this.sidecarPath(ext), { force: true });
       } catch {
@@ -302,7 +344,7 @@ export class AgentBrowserDaemon {
     }
 
     this.cleanupStaleSidecars();
-    const binary = resolveAgentBrowserBinary();
+    const binary = this.binaryPath ?? resolveAgentBrowserBinary();
 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -323,7 +365,7 @@ export class AgentBrowserDaemon {
     }
 
     this.lastStderr = [];
-    const child = spawn(binary, [], {
+    const child = this.spawnImpl(binary, [], {
       env,
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
@@ -349,7 +391,7 @@ export class AgentBrowserDaemon {
       if (this.child === child) this.child = null;
     });
 
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + this.startupTimeoutMs;
     while (Date.now() < deadline) {
       if (spawnError) {
         throw new Error(`Failed to spawn agent-browser daemon: ${(spawnError as Error).message}`);
@@ -369,6 +411,21 @@ export class AgentBrowserDaemon {
       }
       await new Promise((r) => setTimeout(r, 60));
     }
+
+    // Kill hung daemon before throwing so failed startups do not leak background processes.
+    if (earlyExitCode === null) {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+      }
+      if (this.child === child) this.child = null;
+    }
+    this.cleanupStaleSidecars();
 
     const stderrNote = this.lastStderr.length ? ` (${this.lastStderr.join(" | ")})` : "";
     throw new Error(`Timed out waiting for agent-browser daemon to become ready${stderrNote}`);

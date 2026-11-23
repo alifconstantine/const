@@ -73,29 +73,46 @@ export interface AgentDesktopRunnerOptions {
 const DEFAULT_TIMEOUT_MS = 35_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-function platformBinarySpec(
+export interface ResolveAgentDesktopOptions {
+  envOverride?: string;
+  resourcesPath?: string;
+  cwd?: string;
+  requireResolve?: (id: string) => string;
+}
+
+function platformBinarySpecs(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
-): { binaryName: string; helperName?: string; helperEnvKey?: string } | null {
+): Array<{ binaryName: string; helperName?: string; helperEnvKey?: string }> {
   if (platform === "win32") {
-    if (arch === "arm64") return { binaryName: "agent-desktop-win32-arm64.exe" };
-    return { binaryName: "agent-desktop-win32-x64.exe" };
+    if (arch === "arm64") {
+      return [
+        { binaryName: "agent-desktop-win32-arm64.exe" },
+        // Fallback to x64 via Windows ARM64 emulation if arm64 binary was omitted.
+        { binaryName: "agent-desktop-win32-x64.exe" },
+      ];
+    }
+    return [{ binaryName: "agent-desktop-win32-x64.exe" }];
   }
   if (platform === "darwin") {
-    return {
-      binaryName: arch === "x64" ? "agent-desktop-darwin-x64" : "agent-desktop-darwin-arm64",
-      helperName: "agent-desktop-macos-helper",
-      helperEnvKey: "AGENT_DESKTOP_MACOS_HELPER_PATH",
-    };
+    return [
+      {
+        binaryName: arch === "x64" ? "agent-desktop-darwin-x64" : "agent-desktop-darwin-arm64",
+        helperName: "agent-desktop-macos-helper",
+        helperEnvKey: "AGENT_DESKTOP_MACOS_HELPER_PATH",
+      },
+    ];
   }
   if (platform === "linux") {
-    return {
-      binaryName: arch === "arm64" ? "agent-desktop-linux-arm64" : "agent-desktop-linux-x64",
-      helperName: "agent-desktop-linux-clipboard-owner",
-      helperEnvKey: "AGENT_DESKTOP_LINUX_CLIPBOARD_HELPER_PATH",
-    };
+    return [
+      {
+        binaryName: arch === "arm64" ? "agent-desktop-linux-arm64" : "agent-desktop-linux-x64",
+        helperName: "agent-desktop-linux-clipboard-owner",
+        helperEnvKey: "AGENT_DESKTOP_LINUX_CLIPBOARD_HELPER_PATH",
+      },
+    ];
   }
-  return null;
+  return [];
 }
 
 function isReadableFile(filePath: string): boolean {
@@ -113,20 +130,22 @@ function isReadableFile(filePath: string): boolean {
 export function resolveAgentDesktopBinary(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
+  options: ResolveAgentDesktopOptions = {},
 ): ResolvedAgentDesktopBinary | null {
-  const override = process.env.CONST_AGENT_DESKTOP_BIN?.trim();
+  const override = (options.envOverride ?? process.env.CONST_AGENT_DESKTOP_BIN)?.trim();
   if (override && isReadableFile(override)) {
     return { binaryPath: override };
   }
 
-  const spec = platformBinarySpec(platform, arch);
-  if (!spec) return null;
+  const specs = platformBinarySpecs(platform, arch);
+  if (specs.length === 0) return null;
 
   const binDirs: string[] = [];
+  const resolvePkg = options.requireResolve ?? requireFromHere.resolve;
 
   // 1. Installed npm package `agent-desktop/bin/`
   try {
-    const pkgJsonPath = requireFromHere.resolve("agent-desktop/package.json");
+    const pkgJsonPath = resolvePkg("agent-desktop/package.json");
     const binDir = path.join(path.dirname(pkgJsonPath), "bin");
     const unpackedBinDir = binDir.replace(/app\.asar([\\/])/, "app.asar.unpacked$1");
     if (unpackedBinDir !== binDir) {
@@ -138,7 +157,8 @@ export function resolveAgentDesktopBinary(
   }
 
   // 2. Packaged Electron resourcesPath fallbacks
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const resourcesPath =
+    options.resourcesPath ?? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
     binDirs.push(
       path.join(resourcesPath, "app.asar.unpacked", "node_modules", "agent-desktop", "bin"),
@@ -148,26 +168,29 @@ export function resolveAgentDesktopBinary(
   }
 
   // 3. Local dev workspace fallbacks
+  const cwd = options.cwd ?? process.cwd();
   binDirs.push(
-    path.join(process.cwd(), "node_modules", "agent-desktop", "bin"),
-    path.join(process.cwd(), "apps", "harness", "desktop", "node_modules", "agent-desktop", "bin"),
+    path.join(cwd, "node_modules", "agent-desktop", "bin"),
+    path.join(cwd, "apps", "harness", "desktop", "node_modules", "agent-desktop", "bin"),
   );
 
-  for (const dir of binDirs) {
-    const candidate = path.join(dir, spec.binaryName);
-    if (isReadableFile(candidate)) {
-      let helperPath: string | undefined;
-      if (spec.helperName) {
-        const helperCandidate = path.join(dir, spec.helperName);
-        if (isReadableFile(helperCandidate)) {
-          helperPath = helperCandidate;
+  for (const spec of specs) {
+    for (const dir of binDirs) {
+      const candidate = path.join(dir, spec.binaryName);
+      if (isReadableFile(candidate)) {
+        let helperPath: string | undefined;
+        if (spec.helperName) {
+          const helperCandidate = path.join(dir, spec.helperName);
+          if (isReadableFile(helperCandidate)) {
+            helperPath = helperCandidate;
+          }
         }
+        return {
+          binaryPath: candidate,
+          helperPath,
+          helperEnvKey: helperPath ? spec.helperEnvKey : undefined,
+        };
       }
-      return {
-        binaryPath: candidate,
-        helperPath,
-        helperEnvKey: helperPath ? spec.helperEnvKey : undefined,
-      };
     }
   }
 
