@@ -1,6 +1,13 @@
 {
   "name": "@const/harness-desktop",
   "version": "0.0.3",
+  "description": "Const Harness AI Agent Workspace and Desktop Automation",
+  "homepage": "https://harness.const.web.id",
+  "author": {
+    "name": "Const",
+    "email": "alifconstantine1@gmail.com"
+  },
+  "desktopName": "const-harness.desktop",
   "private": true,
   "main": "dist-electron/main.js",
   "scripts": {
@@ -153,8 +160,10 @@
     "linux": {
       "icon": "build/icon-1024.png",
       "executableName": "const-harness",
+      "maintainer": "Const <alifconstantine1@gmail.com>",
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "category": "Development",
+      "syncDesktopName": true,
       "desktop": {
         "entry": {
           "Name": "Const Harness",
@@ -169,6 +178,7 @@
       ]
     },
     "pacman": {
+      "packageName": "const-harness",
       "depends": [
         "gtk3",
         "libnotify",
