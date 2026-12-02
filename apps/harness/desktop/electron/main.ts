@@ -108,6 +108,7 @@ import { normalizeModelImage } from "./model-image";
 import type { AgentSessionEnded } from "../src/lib/agent-outcomes";
 import { monitorMainRenderer } from "./renderer-health";
 import { rendererHealthStrings } from "../../shared/renderer-health-strings";
+import { HubStatusBridge, type HubAccountUpdate } from "./hub-status-bridge";
 
 // Native Browser Use is powered by `agent-browser` (Phase 1).
 // Native Computer Use is powered by `agent-desktop` (Phase 2).
@@ -249,6 +250,7 @@ function recordConstRouterRateLimitHeaders(rawHeaders: Record<string, string>): 
       source: "headers",
       updatedAt: Date.now(),
     };
+    hubStatusBridge?.recordQuota(constRouterQuotaSnapshot);
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.isDestroyed()) {
         sendDesktopEvent(w.webContents, "oauth:rate-limits-updated", constRouterQuotaSnapshot);
@@ -267,7 +269,10 @@ app.on("before-quit", (event) => {
   // logger afterwards so no accepted batch is left behind during shutdown.
   void mcpService.invalidate()
     .catch(error => console.warn("[Electron Main] MCP shutdown failed:", error))
-    .then(() => conversationDb.closeTranscriptEvents())
+    .then(() => {
+      hubStatusBridge?.dispose();
+      return conversationDb.closeTranscriptEvents();
+    })
     .finally(() => { mcpShutdownComplete = true; app.quit(); });
 });
 
@@ -360,6 +365,7 @@ export interface UserConfig {
   soundAlerts?: boolean;
   personalizationWorkRole?: string;
   personalizationCustomInstructions?: string;
+  hubModelUpdatedAt?: number;
 }
 
 const defaultUserConfig: UserConfig = {
@@ -550,8 +556,11 @@ function saveUserConfig(config: Partial<UserConfig>): UserConfig {
   } catch (err) {
     console.error("[Electron Main] Failed to write config.json:", err);
   }
+  hubStatusBridge?.syncFromConfig(merged);
   return merged;
 }
+
+let hubStatusBridge: HubStatusBridge | null = null;
 
 try {
   for (const dir of [constProjectsDir, constBrainDir, constConversationsDir]) {
@@ -562,6 +571,22 @@ try {
 
   // Ensure config.json exists
   loadUserConfig();
+
+  hubStatusBridge = new HubStatusBridge({
+    harnessHomeDir,
+    configFile: constConfigFile,
+    appVersion: app.getVersion(),
+    defaultModels: DEFAULT_MODELS,
+    readConfig: () => loadUserConfig(),
+    onExternalConfigChange: (updated) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) {
+          sendDesktopEvent(w.webContents, "config:external-updated", updated);
+        }
+      }
+    },
+  });
+  hubStatusBridge.startWatching();
 
   const outsideProjectPath = path.join(constProjectsDir, "outside-of-project.json");
   if (!fs.existsSync(outsideProjectPath)) {
@@ -1337,6 +1362,7 @@ async function resolveLlmExecutionRoute(
       }
       if (provider) {
         const quota = await oauthSubscriptionManager.getRateLimits(provider as SubscriptionProviderId, Boolean(forceRefresh));
+        hubStatusBridge?.recordQuota(quota);
         return { success: true, quota };
       }
       const quotas: Record<string, ProviderQuotaSnapshot | null> = {
@@ -1344,7 +1370,9 @@ async function resolveLlmExecutionRoute(
       };
       for (const p of oauthSubscriptionManager.listProviders()) {
         if (!p.status.connected) continue;
-        quotas[p.id] = await oauthSubscriptionManager.getRateLimits(p.id, Boolean(forceRefresh));
+        const quota = await oauthSubscriptionManager.getRateLimits(p.id, Boolean(forceRefresh));
+        quotas[p.id] = quota;
+        hubStatusBridge?.recordQuota(quota);
       }
       return { success: true, quotas };
     } catch (err: any) {
@@ -1807,6 +1835,11 @@ async function resolveLlmExecutionRoute(
 
   handleDesktopIpc("config:save", async (_event, newConfig: Partial<UserConfig>) => {
     return saveUserConfig(newConfig);
+  });
+
+  handleDesktopIpc("hub:sync-account", async (_event, update: HubAccountUpdate) => {
+    hubStatusBridge?.syncAccount(update);
+    return true;
   });
 
   // ---------------------------------------------------------------------------
@@ -2693,6 +2726,7 @@ async function resolveLlmExecutionRoute(
           if (route.authType === "oauth" && route.subscriptionProviderId) {
             const snap = oauthSubscriptionManager.recordRateLimitHeaders(route.subscriptionProviderId, headers);
             if (snap) {
+              hubStatusBridge?.recordQuota(snap);
               for (const w of BrowserWindow.getAllWindows()) {
                 if (!w.isDestroyed()) sendDesktopEvent(w.webContents, "oauth:rate-limits-updated", snap);
               }

@@ -468,6 +468,13 @@ declare global {
       getModels: () => Promise<ModelOption[]>;
       getConfig: () => Promise<UserConfig>;
       saveConfig: (config: Partial<UserConfig>) => Promise<UserConfig>;
+      syncHubAccount?: (payload: {
+        loggedIn: boolean;
+        name?: string;
+        email?: string;
+        availableUsd?: number;
+      }) => Promise<boolean>;
+      onConfigExternalUpdated?: (callback: (config: Partial<UserConfig> & { hubModelUpdatedAt?: number }) => void) => () => void;
       generateTitle: (prompt: string, authToken?: string, model?: string) => Promise<string | null>;
       onAgentEvent: (callback: (event: AgentStreamEvent) => void) => () => void;
       listConversations?: (includeArchived?: boolean) => Promise<any[]>;

@@ -241,6 +241,17 @@ export function createDesktopBridge(
     getModels: () => ipcRenderer.invoke("agent:get-models"),
     getConfig: () => ipcRenderer.invoke("config:get"),
     saveConfig: (config: any) => ipcRenderer.invoke("config:save", config),
+    syncHubAccount: (payload: {
+      loggedIn: boolean;
+      name?: string;
+      email?: string;
+      availableUsd?: number;
+    }) => ipcRenderer.invoke("hub:sync-account", payload),
+    onConfigExternalUpdated: (callback: (config: any) => void) => {
+      const handler = (_event: any, data: any) => callback(data);
+      ipcRenderer.on("config:external-updated", handler);
+      return () => ipcRenderer.removeListener("config:external-updated", handler);
+    },
     generateTitle: (prompt: string, authToken?: string, model?: string) =>
       ipcRenderer.invoke("agent:generate-title", prompt, authToken, model),
     onAgentEvent: (callback: (event: any) => void) => {

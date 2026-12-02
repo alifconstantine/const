@@ -27,6 +27,7 @@
     "test:window-branding": "node scripts/test-window-branding.cjs",
     "test:browser": "tsx --test electron/browser/agent-browser-daemon.test.ts electron/browser/agent-browser-controller.test.ts",
     "test:computer": "tsx --test electron/computer/agent-desktop-runner.test.ts electron/computer/agent-desktop-controller.test.ts",
+    "test:hub-bridge": "tsx --test electron/hub-status-bridge.test.ts",
     "test:oauth": "tsx --test electron/auth/*.test.ts",
     "test:isolation": "pnpm --filter @const/agent exec vitest --run test/session-isolation.test.ts test/service-readiness.test.ts test/background-jobs.test.ts test/checkpoint-rollback.test.ts test/subagent.test.ts && tsx --test electron/working-directories.test.ts electron/remote-database.test.ts src/lib/browser-pane-state.test.ts && tsx --test electron/browser/agent-browser-controller.test.ts",
     "test:intelligence-ui": "tsx --test src/components/intelligence-ui/*.test.ts",
@@ -150,9 +151,35 @@
       "uninstallerIcon": "build/icon.ico"
     },
     "linux": {
-      "icon": "build/icon.png",
+      "icon": "build/icon-1024.png",
+      "executableName": "const-harness",
       "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "category": "Development"
+      "category": "Development",
+      "desktop": {
+        "entry": {
+          "Name": "Const Harness",
+          "Comment": "AI Agent Workspace and Desktop Automation",
+          "StartupWMClass": "const-harness",
+          "Categories": "Development;Utility;"
+        }
+      },
+      "target": [
+        "AppImage",
+        "pacman"
+      ]
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "util-linux-libs",
+        "libsecret"
+      ]
     },
     "mac": {
       "icon": "build/icon.icns",

@@ -437,6 +437,7 @@ export function AuthenticatedContent({
   const remote = useRemoteRuntime();
   const { isOnline, isChecking: isCheckingNetwork, recheck: recheckNetwork } = useNetworkStatus();
   const user = useQuery(api.auth.queries.currentUser, {});
+  const wallet = useQuery(api.router.credits.getUserCredits, {});
   const [cachedUser, setCachedUser] = useState<any>(() => {
     try {
       const saved = localStorage.getItem("const_cached_user");
@@ -454,6 +455,48 @@ export function AuthenticatedContent({
       } catch {}
     }
   }, [user]);
+
+  useEffect(() => {
+    const syncAccount = window.electron?.syncHubAccount;
+    if (!syncAccount) return;
+    const effective = user || cachedUser;
+    void syncAccount({
+      loggedIn: true,
+      name: effective?.name || undefined,
+      email: effective?.email || undefined,
+      availableUsd: typeof wallet?.availableUsd === "number" ? wallet.availableUsd : undefined,
+    }).catch(() => {});
+  }, [user, cachedUser, wallet?.availableUsd]);
+
+  useEffect(() => {
+    const applyExternalModel = (cfg: { activeModel?: string; activeProvider?: string; hubModelUpdatedAt?: number }) => {
+      if (!cfg?.activeModel) return;
+      const hubTs = Number(cfg.hubModelUpdatedAt || 0);
+      const lastApplied = Number(localStorage.getItem("const_hub_model_applied_at") || "0");
+      if (hubTs > 0 && hubTs <= lastApplied) return;
+      const providerId = cfg.activeProvider === "const" ? "const-router" : (cfg.activeProvider || "const-router");
+      localStorage.setItem("const_llm_active_provider", providerId);
+      localStorage.setItem("const_llm_active_model", cfg.activeModel);
+      localStorage.setItem("const_harness_active_model", cfg.activeModel);
+      if (hubTs > 0) {
+        localStorage.setItem("const_hub_model_applied_at", String(hubTs));
+      }
+      window.dispatchEvent(new CustomEvent("const:active-model-changed", { detail: { modelId: cfg.activeModel } }));
+      window.dispatchEvent(new CustomEvent("const:models-updated"));
+    };
+
+    if (window.electron?.getConfig) {
+      void window.electron.getConfig().then((cfg: any) => {
+        if (cfg?.hubModelUpdatedAt) applyExternalModel(cfg);
+      }).catch(() => {});
+    }
+    const unsub = window.electron?.onConfigExternalUpdated?.((cfg) => {
+      applyExternalModel(cfg);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
   const [localProfile, setLocalProfile] = useState<{ name?: string; image?: string }>(() => {
     try {
       const saved = localStorage.getItem("const_custom_user_profile");
@@ -5639,6 +5682,7 @@ export default function App() {
     localStorage.removeItem("const_sso_token");
     localStorage.removeItem("const_custom_user_profile");
     localStorage.removeItem("const_cached_user");
+    void window.electron?.syncHubAccount?.({ loggedIn: false }).catch(() => {});
     setToken(null);
     setIsWaitingAuth(false);
   };
