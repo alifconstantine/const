@@ -21,6 +21,7 @@ export interface AuthSecretsVaultOptions {
 interface PersistedSecrets {
   constToken?: string;
   constRefreshToken?: string;
+  byokKeys?: Record<string, string>;
 }
 
 /**
@@ -75,6 +76,24 @@ export class AuthSecretsVault {
         if (typeof parsed.constRefreshToken === "string" && parsed.constRefreshToken.trim()) {
           clean.constRefreshToken = parsed.constRefreshToken.trim();
         }
+        if (
+          parsed.byokKeys &&
+          typeof parsed.byokKeys === "object" &&
+          !Array.isArray(parsed.byokKeys)
+        ) {
+          const cleanByok: Record<string, string> = {};
+          for (const [providerId, value] of Object.entries(
+            parsed.byokKeys as Record<string, unknown>,
+          )) {
+            const cleanId = providerId.trim();
+            if (cleanId && typeof value === "string" && value.trim()) {
+              cleanByok[cleanId] = value.trim();
+            }
+          }
+          if (Object.keys(cleanByok).length > 0) {
+            clean.byokKeys = cleanByok;
+          }
+        }
         this.secrets = clean;
       }
     } catch {
@@ -99,6 +118,25 @@ export class AuthSecretsVault {
 
     fs.writeFileSync(tmp, json, { encoding: "utf8", mode: 0o600 });
     fs.renameSync(tmp, this.storePath);
+  }
+
+  private hasAnySecrets(): boolean {
+    if (this.secrets.constToken || this.secrets.constRefreshToken) return true;
+    return Boolean(this.secrets.byokKeys && Object.keys(this.secrets.byokKeys).length > 0);
+  }
+
+  private persistOrCleanup(): void {
+    if (!this.hasAnySecrets()) {
+      if (fs.existsSync(this.storePath)) {
+        fs.unlinkSync(this.storePath);
+      }
+      return;
+    }
+    if (this.cipher || !this.requireCipher) {
+      this.persist();
+    } else if (fs.existsSync(this.storePath)) {
+      fs.unlinkSync(this.storePath);
+    }
   }
 
   public isEncryptionAvailable(): boolean {
@@ -146,12 +184,54 @@ export class AuthSecretsVault {
     if (!this.secrets.constToken && !this.secrets.constRefreshToken) return;
     delete this.secrets.constToken;
     delete this.secrets.constRefreshToken;
-    if (fs.existsSync(this.storePath)) {
-      if (this.cipher || !this.requireCipher) {
-        this.persist();
-      } else {
-        fs.unlinkSync(this.storePath);
-      }
+    this.persistOrCleanup();
+  }
+
+  public setProviderKey(providerId: string, apiKey: string): void {
+    this.ensureLoaded();
+    const cleanId = providerId.trim();
+    const cleanKey = apiKey.trim();
+    if (!cleanId) {
+      throw new Error("Provider ID is required.");
     }
+    if (!cleanKey) {
+      throw new Error("Cannot store empty API key.");
+    }
+    if (!this.secrets.byokKeys) {
+      this.secrets.byokKeys = {};
+    }
+    this.secrets.byokKeys[cleanId] = cleanKey;
+    this.persist();
+  }
+
+  public getProviderKey(providerId: string): string | null {
+    this.ensureLoaded();
+    const cleanId = providerId.trim();
+    return cleanId ? this.secrets.byokKeys?.[cleanId] ?? null : null;
+  }
+
+  public hasProviderKey(providerId: string): boolean {
+    return Boolean(this.getProviderKey(providerId));
+  }
+
+  public getProviderKeyHint(providerId: string): string | null {
+    const key = this.getProviderKey(providerId);
+    return key ? formatTokenHint(key) : null;
+  }
+
+  public clearProviderKey(providerId: string): void {
+    this.ensureLoaded();
+    const cleanId = providerId.trim();
+    if (!cleanId || !this.secrets.byokKeys?.[cleanId]) return;
+    delete this.secrets.byokKeys[cleanId];
+    if (Object.keys(this.secrets.byokKeys).length === 0) {
+      delete this.secrets.byokKeys;
+    }
+    this.persistOrCleanup();
+  }
+
+  public listConfiguredProviderIds(): string[] {
+    this.ensureLoaded();
+    return this.secrets.byokKeys ? Object.keys(this.secrets.byokKeys) : [];
   }
 }

@@ -62,6 +62,31 @@ test("AuthSecretsVault encrypts tokens on disk, masks preview, and refuses plain
     reloaded.clearConstTokens();
     assert.equal(reloaded.hasConstToken(), false);
     assert.equal(reloaded.getConstToken(), null);
+
+    // 3. BYOK provider keys encrypt independently and survive clearConstTokens()
+    reloaded.setConstTokens(fakeJwt, "refresh_keep");
+    reloaded.setProviderKey("openai", "sk-proj-super-secret-openai-9876");
+    reloaded.setProviderKey("gemini", "AIzaSySecretGeminiKey12345");
+
+    const diskAfterByok = fs.readFileSync(storePath, "utf8");
+    assert.equal(diskAfterByok.includes("super-secret-openai"), false);
+    assert.equal(diskAfterByok.includes("AIzaSySecretGeminiKey"), false);
+
+    // Sign out Const token -> BYOK keys must remain intact
+    reloaded.clearConstTokens();
+    assert.equal(reloaded.hasConstToken(), false);
+
+    const reloadedByok = new AuthSecretsVault({ storePath, cipher, requireCipher: true });
+    assert.equal(reloadedByok.hasProviderKey("openai"), true);
+    assert.equal(reloadedByok.getProviderKey("openai"), "sk-proj-super-secret-openai-9876");
+    assert.equal(reloadedByok.getProviderKeyHint("openai"), "sk-p••••9876");
+    assert.deepEqual(reloadedByok.listConfiguredProviderIds().sort(), ["gemini", "openai"]);
+
+    assert.throws(() => reloadedByok.setProviderKey("openai", "   "));
+    reloadedByok.clearProviderKey("openai");
+    reloadedByok.clearProviderKey("gemini");
+    assert.equal(reloadedByok.hasProviderKey("openai"), false);
+    assert.equal(fs.existsSync(storePath), false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

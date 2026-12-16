@@ -1,9 +1,8 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { ScrollArea } from "@const/ui";
 import {
   ArrowLeftRight,
   Clock,
-  HardDriveDownload,
   Languages,
   Mic,
   PanelLeft,
@@ -11,13 +10,25 @@ import {
   Subtitles,
 } from "lucide-react";
 import { useI18n } from "../lib/i18n";
+import type {
+  ProvidersStateSnapshot,
+  SessionSnapshot,
+  TranslationHistoryEntry,
+} from "../vite-env";
+import { HistoryView } from "./history-view";
+import { ProvidersSettingsView } from "./providers-settings-view";
 import type { StudioView } from "./sidebar";
+import { TextTranslationView } from "./text-translation-view";
 import { WindowControls } from "./window-controls";
 
 interface MainWorkspaceProps {
   activeView: StudioView;
+  onSelectView: (view: StudioView) => void;
   isSidebarOpen: boolean;
   onExpandSidebar: () => void;
+  session: SessionSnapshot;
+  providersState: ProvidersStateSnapshot | null;
+  onProvidersStateChanged: (next: ProvidersStateSnapshot) => void;
 }
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
@@ -30,17 +41,28 @@ const VIEW_ICONS: Record<StudioView, typeof Languages> = {
   overlay: Subtitles,
   history: Clock,
   providers: SlidersHorizontal,
-  models: HardDriveDownload,
 };
 
 export function MainWorkspace({
   activeView,
+  onSelectView,
   isSidebarOpen,
   onExpandSidebar,
+  session,
+  providersState,
+  onProvidersStateChanged,
 }: MainWorkspaceProps) {
   const { t } = useI18n();
+  const [loadedHistoryEntry, setLoadedHistoryEntry] =
+    useState<TranslationHistoryEntry | null>(null);
+
   const meta = t.workspace.views[activeView];
   const Icon = VIEW_ICONS[activeView];
+
+  function handleOpenHistoryEntry(entry: TranslationHistoryEntry) {
+    setLoadedHistoryEntry(entry);
+    onSelectView("text");
+  }
 
   return (
     <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden rounded-[10px] bg-[#f8f8f8] dark:bg-[#161616] border border-[#dedee2] dark:border-[#282828] select-none">
@@ -71,11 +93,26 @@ export function MainWorkspace({
         </div>
       </header>
 
-      {/* Main Content Viewport (Mandatory Radix ScrollArea) */}
-      <ScrollArea className="flex-1 min-h-0">
-        <div className="min-h-full flex flex-col items-center justify-center px-6 py-12">
-          <div className="w-full max-w-2xl">
-            {/* Primary Studio Empty / Shell State (No milestone or status badges) */}
+      {/* Active Studio View */}
+      {activeView === "text" ? (
+        <TextTranslationView
+          providersState={providersState}
+          onProvidersStateChanged={onProvidersStateChanged}
+          onOpenProviders={() => onSelectView("providers")}
+          loadedEntry={loadedHistoryEntry}
+          onConsumeLoadedEntry={() => setLoadedHistoryEntry(null)}
+        />
+      ) : activeView === "providers" ? (
+        <ProvidersSettingsView
+          providersState={providersState}
+          onProvidersStateChanged={onProvidersStateChanged}
+          session={session}
+        />
+      ) : activeView === "history" ? (
+        <HistoryView onOpenEntry={handleOpenHistoryEntry} />
+      ) : (
+        <ScrollArea className="flex-1 min-h-0">
+          <div className="min-h-full flex flex-col items-center justify-center px-6 py-12">
             <div className="flex flex-col items-center text-center max-w-md mx-auto">
               <div
                 aria-hidden="true"
@@ -92,42 +129,9 @@ export function MainWorkspace({
                 {meta.description}
               </p>
             </div>
-
-            {/* Structural Preview Surface for Text Translation Shell */}
-            {activeView === "text" && (
-              <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-[#ffffff] dark:bg-[#222222] border border-[#e2e2e4] dark:border-[#383838] p-4 min-h-[168px] flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#f4f4f6] dark:bg-[#2b2b2b] text-[12px] font-medium text-[#404040] dark:text-[#d4d4d4]">
-                      {t.workspace.autoDetect}
-                    </span>
-                    <span className="text-[11px] font-medium text-[#737373] dark:text-[#969696]">
-                      {t.workspace.sourceLabel}
-                    </span>
-                  </div>
-                  <p className="text-[13px] text-[#a3a3a3] dark:text-[#5d5d5d]">
-                    {t.workspace.sourcePlaceholder}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-[#ffffff] dark:bg-[#222222] border border-[#e2e2e4] dark:border-[#383838] p-4 min-h-[168px] flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#f4f4f6] dark:bg-[#2b2b2b] text-[12px] font-medium text-[#161616] dark:text-white">
-                      {t.workspace.targetSample}
-                    </span>
-                    <span className="text-[11px] font-medium text-[#737373] dark:text-[#969696]">
-                      {t.workspace.targetLabel}
-                    </span>
-                  </div>
-                  <p className="text-[14px] text-[#737373] dark:text-[#969696]">
-                    {t.workspace.targetPlaceholder}
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
-        </div>
-      </ScrollArea>
+        </ScrollArea>
+      )}
     </main>
   );
 }

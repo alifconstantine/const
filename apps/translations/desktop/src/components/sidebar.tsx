@@ -19,7 +19,6 @@ import {
   ChevronsUpDown,
   Clock,
   Globe,
-  HardDriveDownload,
   Languages,
   LogOut,
   Mic,
@@ -43,8 +42,7 @@ export type StudioView =
   | "conversation"
   | "overlay"
   | "history"
-  | "providers"
-  | "models";
+  | "providers";
 
 interface SidebarProps {
   activeView: StudioView;
@@ -105,7 +103,6 @@ export function Sidebar({
   }> = [
     { id: "history", label: t.sidebar.navHistory, icon: Clock },
     { id: "providers", label: t.sidebar.navProviders, icon: SlidersHorizontal },
-    { id: "models", label: t.sidebar.navModels, icon: HardDriveDownload },
   ];
 
   const displayName = session.user?.name || t.sidebar.fallbackAccountName;

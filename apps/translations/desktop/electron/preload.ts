@@ -17,6 +17,30 @@ export interface TranslationsDesktopBridge {
   switchAccount: () => Promise<{ ok: boolean; error?: string }>;
   onAuthStateChanged: (cb: (snapshot: unknown) => void) => () => void;
   openExternal: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  getProvidersState: () => Promise<unknown>;
+  setProviderKey: (providerId: string, apiKey: string) => Promise<unknown>;
+  clearProviderKey: (providerId: string) => Promise<unknown>;
+  updateProviderConfig: (
+    providerId: string,
+    patch: { baseUrl?: string; selectedModel?: string },
+  ) => Promise<unknown>;
+  setActiveProvider: (providerId: string, model?: string) => Promise<unknown>;
+  updateProviderPreferences: (patch: unknown) => Promise<unknown>;
+  updateGlossary: (entries: unknown[]) => Promise<unknown>;
+  fetchProviderModels: (providerId: string) => Promise<unknown>;
+  testProviderConnection: (providerId: string) => Promise<unknown>;
+  startTranslation: (req: unknown) => Promise<{ ok: boolean; error?: string }>;
+  abortTranslation: (requestId?: string) => Promise<{ ok: boolean }>;
+  onTranslateEvent: (cb: (event: unknown) => void) => () => void;
+  speakTranslation: (params: {
+    text: string;
+    speed?: number;
+    engine?: string;
+  }) => Promise<unknown>;
+  listHistory: (query?: string) => Promise<unknown>;
+  saveHistory: (entry: unknown) => Promise<unknown>;
+  deleteHistory: (id: string) => Promise<{ ok: boolean }>;
+  clearHistory: () => Promise<{ ok: boolean }>;
 }
 
 const bridge: TranslationsDesktopBridge = {
@@ -48,6 +72,34 @@ const bridge: TranslationsDesktopBridge = {
     return () => ipcRenderer.removeListener("auth:state-changed", handler);
   },
   openExternal: (url) => ipcRenderer.invoke("app:open-external", url),
+  getProvidersState: () => ipcRenderer.invoke("providers:get-state"),
+  setProviderKey: (providerId, apiKey) =>
+    ipcRenderer.invoke("providers:set-key", providerId, apiKey),
+  clearProviderKey: (providerId) =>
+    ipcRenderer.invoke("providers:clear-key", providerId),
+  updateProviderConfig: (providerId, patch) =>
+    ipcRenderer.invoke("providers:update-config", providerId, patch),
+  setActiveProvider: (providerId, model) =>
+    ipcRenderer.invoke("providers:set-active", providerId, model),
+  updateProviderPreferences: (patch) =>
+    ipcRenderer.invoke("providers:update-preferences", patch),
+  updateGlossary: (entries) => ipcRenderer.invoke("providers:update-glossary", entries),
+  fetchProviderModels: (providerId) =>
+    ipcRenderer.invoke("providers:fetch-models", providerId),
+  testProviderConnection: (providerId) =>
+    ipcRenderer.invoke("providers:test-connection", providerId),
+  startTranslation: (req) => ipcRenderer.invoke("translate:start", req),
+  abortTranslation: (requestId) => ipcRenderer.invoke("translate:abort", requestId),
+  onTranslateEvent: (cb) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => cb(payload);
+    ipcRenderer.on("translate:event", handler);
+    return () => ipcRenderer.removeListener("translate:event", handler);
+  },
+  speakTranslation: (params) => ipcRenderer.invoke("translate:speak", params),
+  listHistory: (query) => ipcRenderer.invoke("history:list", query),
+  saveHistory: (entry) => ipcRenderer.invoke("history:save", entry),
+  deleteHistory: (id) => ipcRenderer.invoke("history:delete", id),
+  clearHistory: () => ipcRenderer.invoke("history:clear"),
 };
 
 contextBridge.exposeInMainWorld("translationsDesktop", bridge);

@@ -8,10 +8,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check-types": "tsc --noEmit",
-    "test": "tsx --test electron/auth-server.test.ts electron/auth-profile.test.ts electron/secrets.test.ts"
+    "test": "tsx --test electron/auth-server.test.ts electron/auth-profile.test.ts electron/secrets.test.ts electron/providers.test.ts electron/translation-engine.test.ts electron/history-store.test.ts"
   },
   "dependencies": {
     "@const/ui": "workspace:*",
+    "@thesvg/react": "^3.3.13",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

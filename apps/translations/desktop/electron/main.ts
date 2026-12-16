@@ -14,6 +14,25 @@ import { isValidAuthToken, type AuthUserProfile } from "./auth-state";
 import { fetchConstCurrentUser } from "./auth-profile";
 import { AuthSecretsVault } from "./secrets";
 import { startLoopbackAuthServer, stopLoopbackAuthServer } from "./auth-server";
+import {
+  ProviderSettingsStore,
+  fetchProviderModels,
+  isValidProviderId,
+  testProviderConnection,
+  type GlossaryEntry,
+  type ProviderId,
+  type ProvidersStateSnapshot,
+  type TranslationPreferences,
+} from "./providers";
+import {
+  streamTranslation,
+  synthesizeSpeech,
+  type StreamTranslationRequest,
+} from "./translation-engine";
+import {
+  TranslationHistoryStore,
+  type SaveHistoryInput,
+} from "./history-store";
 
 export type AuthStatus = "unauthenticated" | "authenticated";
 export type ThemeMode = "system" | "light" | "dark";
@@ -29,8 +48,11 @@ const DEFAULT_ACCOUNTS_URL = "https://accounts.const.web.id";
 
 let mainWindow: BrowserWindow | null = null;
 let vault: AuthSecretsVault | null = null;
+let settingsStore: ProviderSettingsStore | null = null;
+let historyStore: TranslationHistoryStore | null = null;
 let cachedProfile: AuthUserProfile | null = null;
 let profileRefreshInFlight: Promise<void> | null = null;
+const activeStreams = new Map<string, AbortController>();
 
 function getVault(): AuthSecretsVault {
   if (!vault) {
@@ -46,6 +68,31 @@ function getVault(): AuthSecretsVault {
     });
   }
   return vault;
+}
+
+function getSettingsStore(): ProviderSettingsStore {
+  if (!settingsStore) {
+    settingsStore = new ProviderSettingsStore();
+  }
+  return settingsStore;
+}
+
+function getHistoryStore(): TranslationHistoryStore {
+  if (!historyStore) {
+    historyStore = new TranslationHistoryStore();
+  }
+  return historyStore;
+}
+
+function buildProvidersSnapshot(): ProvidersStateSnapshot {
+  return getSettingsStore().buildPublicState(getVault());
+}
+
+function abortAllStreams(): void {
+  for (const controller of activeStreams.values()) {
+    controller.abort();
+  }
+  activeStreams.clear();
 }
 
 function buildSessionSnapshot(): SessionSnapshot {
@@ -229,6 +276,7 @@ function createMainWindow(): void {
 
   mainWindow.on("closed", () => {
     stopLoopbackAuthServer();
+    abortAllStreams();
     mainWindow = null;
   });
 
@@ -327,6 +375,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("auth:sign-out", () => {
     stopLoopbackAuthServer();
+    abortAllStreams();
     cachedProfile = null;
     getVault().clearConstTokens();
     return emitSessionChanged();
@@ -334,6 +383,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("auth:switch-account", async () => {
     stopLoopbackAuthServer();
+    abortAllStreams();
     cachedProfile = null;
     getVault().clearConstTokens();
     emitSessionChanged();
@@ -355,6 +405,233 @@ function registerIpcHandlers(): void {
     await shell.openExternal(url);
     return { ok: true };
   });
+
+  // Providers & Vault Settings IPC
+  ipcMain.handle("providers:get-state", () => {
+    return buildProvidersSnapshot();
+  });
+
+  ipcMain.handle("providers:set-key", (_event, providerId: unknown, apiKey: unknown) => {
+    if (!isValidProviderId(providerId)) {
+      return { ok: false, error: "Unknown provider." };
+    }
+    if (typeof apiKey !== "string" || !apiKey.trim()) {
+      return { ok: false, error: "API key cannot be empty." };
+    }
+    try {
+      getVault().setProviderKey(providerId, apiKey);
+      return { ok: true, state: buildProvidersSnapshot() };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to save encrypted API key.",
+      };
+    }
+  });
+
+  ipcMain.handle("providers:clear-key", (_event, providerId: unknown) => {
+    if (!isValidProviderId(providerId)) {
+      return { ok: false, error: "Unknown provider." };
+    }
+    getVault().clearProviderKey(providerId);
+    return { ok: true, state: buildProvidersSnapshot() };
+  });
+
+  ipcMain.handle(
+    "providers:update-config",
+    (_event, providerId: unknown, patch: { baseUrl?: string; selectedModel?: string }) => {
+      if (!isValidProviderId(providerId)) {
+        return { ok: false, error: "Unknown provider." };
+      }
+      try {
+        getSettingsStore().updateProviderConfig(providerId, patch ?? {});
+        return { ok: true, state: buildProvidersSnapshot() };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid provider configuration.",
+        };
+      }
+    },
+  );
+
+  ipcMain.handle("providers:set-active", (_event, providerId: unknown, model?: unknown) => {
+    if (!isValidProviderId(providerId)) {
+      return { ok: false, error: "Unknown provider." };
+    }
+    try {
+      getSettingsStore().setActiveProvider(
+        providerId,
+        typeof model === "string" ? model : undefined,
+      );
+      return { ok: true, state: buildProvidersSnapshot() };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Cannot activate provider.",
+      };
+    }
+  });
+
+  ipcMain.handle("providers:update-preferences", (_event, patch: Partial<TranslationPreferences>) => {
+    getSettingsStore().updatePreferences(patch ?? {});
+    return { ok: true, state: buildProvidersSnapshot() };
+  });
+
+  ipcMain.handle("providers:update-glossary", (_event, entries: GlossaryEntry[]) => {
+    getSettingsStore().updateGlossary(Array.isArray(entries) ? entries : []);
+    return { ok: true, state: buildProvidersSnapshot() };
+  });
+
+  ipcMain.handle("providers:fetch-models", async (_event, providerId: unknown) => {
+    if (!isValidProviderId(providerId)) {
+      return { ok: false, error: "Unknown provider." };
+    }
+    const res = await fetchProviderModels(providerId, getVault(), getSettingsStore());
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      models: res.models,
+      latencyMs: res.latencyMs,
+      state: buildProvidersSnapshot(),
+    };
+  });
+
+  ipcMain.handle("providers:test-connection", async (_event, providerId: unknown) => {
+    if (!isValidProviderId(providerId)) {
+      return { ok: false, error: "Unknown provider." };
+    }
+    return testProviderConnection(providerId, getVault(), getSettingsStore());
+  });
+
+  // Streaming Text Translation & Speech Output IPC
+  ipcMain.handle("translate:start", (_event, req: StreamTranslationRequest) => {
+    if (!req || typeof req.requestId !== "string" || typeof req.text !== "string") {
+      return { ok: false, error: "Invalid translation request." };
+    }
+
+    abortAllStreams();
+    const controller = new AbortController();
+    activeStreams.set(req.requestId, controller);
+
+    const providerId: ProviderId | undefined =
+      req.providerId && isValidProviderId(req.providerId) ? req.providerId : undefined;
+
+    void streamTranslation(
+      { ...req, providerId },
+      getVault(),
+      getSettingsStore(),
+      (delta) => {
+        if (controller.signal.aborted) return;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("translate:event", {
+            requestId: req.requestId,
+            type: "delta",
+            delta,
+          });
+        }
+      },
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("translate:event", {
+            requestId: req.requestId,
+            type: "done",
+            fullText: result.fullText,
+            providerId: result.providerId,
+            model: result.model,
+            latencyMs: result.latencyMs,
+          });
+        }
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("translate:event", {
+              requestId: req.requestId,
+              type: "aborted",
+            });
+          }
+          return;
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("translate:event", {
+            requestId: req.requestId,
+            type: "error",
+            error: err instanceof Error ? err.message : "Translation failed.",
+          });
+        }
+      })
+      .finally(() => {
+        activeStreams.delete(req.requestId);
+      });
+
+    return { ok: true };
+  });
+
+  ipcMain.handle("translate:abort", (_event, requestId?: unknown) => {
+    if (typeof requestId === "string" && requestId) {
+      const controller = activeStreams.get(requestId);
+      if (controller) {
+        controller.abort();
+        activeStreams.delete(requestId);
+      }
+    } else {
+      abortAllStreams();
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle(
+    "translate:speak",
+    async (
+      _event,
+      params: { text: string; speed?: number; engine?: TranslationPreferences["ttsEngine"] },
+    ) => {
+      if (!params || typeof params.text !== "string") {
+        return { ok: false, error: "Nothing to speak." };
+      }
+      try {
+        return await synthesizeSpeech(params, getVault(), getSettingsStore());
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Speech synthesis failed.",
+        };
+      }
+    },
+  );
+
+  // Translation History IPC
+  ipcMain.handle("history:list", (_event, query?: unknown) => {
+    return getHistoryStore().list(typeof query === "string" ? query : undefined);
+  });
+
+  ipcMain.handle("history:save", (_event, entry: SaveHistoryInput) => {
+    try {
+      return { ok: true, entry: getHistoryStore().save(entry) };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to save history entry.",
+      };
+    }
+  });
+
+  ipcMain.handle("history:delete", (_event, id: unknown) => {
+    if (typeof id !== "string" || !id) return { ok: false };
+    return { ok: getHistoryStore().delete(id) };
+  });
+
+  ipcMain.handle("history:clear", () => {
+    getHistoryStore().clear();
+    return { ok: true };
+  });
 }
 
 app.whenReady().then(() => {
@@ -373,6 +650,7 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   stopLoopbackAuthServer();
+  abortAllStreams();
   if (process.platform !== "darwin") {
     app.quit();
   }

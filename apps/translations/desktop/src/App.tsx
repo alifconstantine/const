@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { cn } from "@const/ui";
+import { Toaster } from "sonner";
 import { Loader2 } from "lucide-react";
 import {
   getDesktopSession,
+  getProvidersState,
   signOutDesktop,
   subscribeAuthState,
   switchDesktopAccount,
@@ -11,12 +13,14 @@ import { useInterfaceZoom, useTheme } from "./lib/theme";
 import { LoginView } from "./components/login-view";
 import { MainWorkspace } from "./components/main-workspace";
 import { Sidebar, type StudioView } from "./components/sidebar";
-import type { SessionSnapshot } from "./vite-env";
+import type { ProvidersStateSnapshot, SessionSnapshot } from "./vite-env";
 
 export default function App() {
   const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme();
   const { zoom, zoomOptions, setZoom } = useInterfaceZoom();
   const [session, setSession] = useState<SessionSnapshot | null>(null);
+  const [providersState, setProvidersState] =
+    useState<ProvidersStateSnapshot | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [activeView, setActiveView] = useState<StudioView>("text");
 
@@ -33,6 +37,18 @@ export default function App() {
       unsubscribe();
     };
   }, []);
+
+  // Load/refresh providers state whenever authentication changes
+  useEffect(() => {
+    if (!session || session.status !== "authenticated") return;
+    let mounted = true;
+    void getProvidersState().then((state) => {
+      if (mounted && state) setProvidersState(state);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [session?.status, session?.user?.tokenHint]);
 
   if (!session) {
     return (
@@ -86,8 +102,20 @@ export default function App() {
       {/* Main Content Canvas */}
       <MainWorkspace
         activeView={activeView}
+        onSelectView={setActiveView}
         isSidebarOpen={isSidebarOpen}
         onExpandSidebar={() => setIsSidebarOpen(true)}
+        session={session}
+        providersState={providersState}
+        onProvidersStateChanged={setProvidersState}
+      />
+
+      <Toaster
+        position="bottom-right"
+        toastOptions={{
+          className:
+            "shadow-none rounded-xl border border-[#e2e2e4] dark:border-[#383838] bg-[#ffffff] dark:bg-[#222222] text-[#161616] dark:text-white text-[12.5px] font-sans",
+        }}
       />
     </div>
   );
