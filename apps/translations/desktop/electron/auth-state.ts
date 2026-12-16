@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 export interface AuthUserProfile {
   name: string;
   email: string | null;
+  image: string | null;
 }
 
 /**
@@ -34,12 +35,24 @@ export function isValidAuthToken(token: unknown): token is string {
   return /^[A-Za-z0-9_\-.+=|~]+$/.test(trimmed);
 }
 
+function readHttpsImageUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Safely decodes non-sensitive display claims (name, email) from a JWT payload
+ * Safely decodes non-sensitive display claims (name, email, picture) from a JWT payload
  * without verifying or exposing the raw token. Falls back gracefully for opaque tokens.
  */
 export function parseJwtDisplayProfile(token: string): AuthUserProfile {
-  const fallback: AuthUserProfile = { name: "Const Account", email: null };
+  const fallback: AuthUserProfile = { name: "Const Account", email: null, image: null };
   try {
     const parts = token.split(".");
     if (parts.length !== 3 || !parts[1]) {
@@ -62,10 +75,13 @@ export function parseJwtDisplayProfile(token: string): AuthUserProfile {
       typeof payload.email === "string" && payload.email.trim()
         ? payload.email.trim()
         : null;
+    const rawImage =
+      readHttpsImageUrl(payload.picture) ?? readHttpsImageUrl(payload.image);
 
     return {
       name: rawName ?? (rawEmail ? rawEmail.split("@")[0] || "Const Account" : "Const Account"),
       email: rawEmail,
+      image: rawImage,
     };
   } catch {
     return fallback;

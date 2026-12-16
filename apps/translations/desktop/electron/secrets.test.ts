@@ -56,6 +56,7 @@ test("AuthSecretsVault encrypts tokens on disk, masks preview, and refuses plain
     assert.deepEqual(reloaded.getDisplayProfile(), {
       name: "Alif",
       email: "alif@const.web.id",
+      image: null,
     });
 
     reloaded.clearConstTokens();

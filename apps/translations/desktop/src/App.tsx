@@ -4,18 +4,18 @@ import { Loader2 } from "lucide-react";
 import {
   getDesktopSession,
   signOutDesktop,
-  startConstLogin,
   subscribeAuthState,
   switchDesktopAccount,
 } from "./lib/desktop-client";
-import { useTheme } from "./lib/theme";
+import { useInterfaceZoom, useTheme } from "./lib/theme";
 import { LoginView } from "./components/login-view";
 import { MainWorkspace } from "./components/main-workspace";
 import { Sidebar, type StudioView } from "./components/sidebar";
 import type { SessionSnapshot } from "./vite-env";
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme();
+  const { zoom, zoomOptions, setZoom } = useInterfaceZoom();
   const [session, setSession] = useState<SessionSnapshot | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [activeView, setActiveView] = useState<StudioView>("text");
@@ -45,7 +45,7 @@ export default function App() {
   if (session.status === "unauthenticated") {
     return (
       <LoginView
-        theme={theme}
+        resolvedTheme={resolvedTheme}
         onToggleTheme={toggleTheme}
         onSessionUpdated={setSession}
       />
@@ -72,11 +72,13 @@ export default function App() {
             onSelectView={setActiveView}
             onCollapse={() => setIsSidebarOpen(false)}
             theme={theme}
-            onToggleTheme={toggleTheme}
+            onSelectTheme={setTheme}
+            zoom={zoom}
+            zoomOptions={zoomOptions}
+            onSelectZoom={setZoom}
             session={session}
             onSignOut={() => void signOutDesktop().then(setSession)}
             onSwitchAccount={() => void switchDesktopAccount()}
-            onSignInFromOffline={() => void startConstLogin()}
           />
         </div>
       </div>
@@ -86,7 +88,6 @@ export default function App() {
         activeView={activeView}
         isSidebarOpen={isSidebarOpen}
         onExpandSidebar={() => setIsSidebarOpen(true)}
-        session={session}
       />
     </div>
   );

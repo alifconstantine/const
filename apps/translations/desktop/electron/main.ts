@@ -1,11 +1,22 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  safeStorage,
+  shell,
+  type NativeImage,
+} from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { isValidAuthToken, type AuthUserProfile } from "./auth-state";
+import { fetchConstCurrentUser } from "./auth-profile";
 import { AuthSecretsVault } from "./secrets";
 import { startLoopbackAuthServer, stopLoopbackAuthServer } from "./auth-server";
 
-export type AuthStatus = "unauthenticated" | "authenticated" | "offline";
+export type AuthStatus = "unauthenticated" | "authenticated";
+export type ThemeMode = "system" | "light" | "dark";
 
 export interface SessionSnapshot {
   status: AuthStatus;
@@ -17,8 +28,9 @@ const APP_ID = "id.web.const.translations.desktop";
 const DEFAULT_ACCOUNTS_URL = "https://accounts.const.web.id";
 
 let mainWindow: BrowserWindow | null = null;
-let offlineMode = false;
 let vault: AuthSecretsVault | null = null;
+let cachedProfile: AuthUserProfile | null = null;
+let profileRefreshInFlight: Promise<void> | null = null;
 
 function getVault(): AuthSecretsVault {
   if (!vault) {
@@ -41,22 +53,19 @@ function buildSessionSnapshot(): SessionSnapshot {
   const encryptionAvailable = store.isEncryptionAvailable();
 
   if (store.hasConstToken()) {
-    const profile = store.getDisplayProfile() ?? { name: "Const Account", email: null };
+    const jwtProfile = store.getDisplayProfile() ?? {
+      name: "Const Account",
+      email: null,
+      image: null,
+    };
     return {
       status: "authenticated",
       user: {
-        name: profile.name,
-        email: profile.email,
+        name: cachedProfile?.name ?? jwtProfile.name,
+        email: cachedProfile?.email ?? jwtProfile.email,
+        image: cachedProfile?.image ?? jwtProfile.image,
         tokenHint: store.getTokenHint(),
       },
-      encryptionAvailable,
-    };
-  }
-
-  if (offlineMode) {
-    return {
-      status: "offline",
-      user: null,
       encryptionAvailable,
     };
   }
@@ -76,6 +85,37 @@ function emitSessionChanged(): SessionSnapshot {
   return snapshot;
 }
 
+async function refreshUserProfile(): Promise<void> {
+  if (profileRefreshInFlight) {
+    return profileRefreshInFlight;
+  }
+
+  profileRefreshInFlight = (async () => {
+    const token = getVault().getConstToken();
+    if (!token) {
+      cachedProfile = null;
+      return;
+    }
+
+    const remoteProfile = await fetchConstCurrentUser(token);
+    if (!remoteProfile) {
+      return;
+    }
+
+    // Ensure session was not signed out or switched while the fetch was in flight.
+    if (getVault().getConstToken() !== token) {
+      return;
+    }
+
+    cachedProfile = remoteProfile;
+    emitSessionChanged();
+  })().finally(() => {
+    profileRefreshInFlight = null;
+  });
+
+  return profileRefreshInFlight;
+}
+
 function isAllowedExternalUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -87,19 +127,70 @@ function isAllowedExternalUrl(rawUrl: string): boolean {
   }
 }
 
-function resolveWindowIcon(): string | undefined {
+function resolveWindowIconImage(): NativeImage | undefined {
   const candidates = [
-    path.join(app.getAppPath(), "build", "icon.png"),
     path.join(app.getAppPath(), "public", "icon.png"),
+    path.join(app.getAppPath(), "build", "icon.png"),
+    path.join(__dirname, "../dist/icon.png"),
     path.join(__dirname, "../public/icon.png"),
   ];
-  return candidates.find((p) => fs.existsSync(p));
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    const img = nativeImage.createFromPath(candidate);
+    if (!img.isEmpty()) {
+      return img;
+    }
+  }
+  return undefined;
+}
+
+function applyWindowIcon(win: BrowserWindow): void {
+  if (process.platform === "darwin" || win.isDestroyed()) return;
+  const img = resolveWindowIconImage();
+  if (img) {
+    win.setIcon(img);
+  }
+}
+
+function focusMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+}
+
+async function beginConstLoginFlow(
+  action: "login" | "switch_account",
+): Promise<{ ok: boolean; error?: string }> {
+  const serverRes = await startLoopbackAuthServer((token, refreshToken) => {
+    cachedProfile = null;
+    getVault().setConstTokens(token, refreshToken);
+    emitSessionChanged();
+    void refreshUserProfile();
+    focusMainWindow();
+  });
+
+  const accountsBase = (
+    process.env.VITE_ACCOUNTS_URL || DEFAULT_ACCOUNTS_URL
+  ).replace(/\/+$/, "");
+  const actionParam =
+    action === "switch_account"
+      ? "&action=switch_account"
+      : "&prompt=select_account";
+  const targetUrl = `${accountsBase}/?continue=${encodeURIComponent(
+    serverRes.callbackUrl,
+  )}${actionParam}&state=${encodeURIComponent(serverRes.state)}`;
+
+  await shell.openExternal(targetUrl);
+  return { ok: true };
 }
 
 function createMainWindow(): void {
+  const iconImage = resolveWindowIconImage();
+
   mainWindow = new BrowserWindow({
     title: "Const Translations",
-    icon: resolveWindowIcon(),
+    icon: iconImage,
     width: 1240,
     height: 800,
     minWidth: 920,
@@ -115,8 +206,18 @@ function createMainWindow(): void {
     },
   });
 
+  applyWindowIcon(mainWindow);
+
   mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    applyWindowIcon(mainWindow);
+    mainWindow.show();
+  });
+
+  mainWindow.on("show", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      applyWindowIcon(mainWindow);
+    }
   });
 
   mainWindow.on("maximize", () => {
@@ -181,35 +282,24 @@ function registerIpcHandlers(): void {
     return mainWindow?.isMaximized() ?? false;
   });
 
+  ipcMain.handle("window:set-theme-mode", (_event, mode: unknown) => {
+    if (mode === "system" || mode === "light" || mode === "dark") {
+      nativeTheme.themeSource = mode;
+    }
+  });
+
   ipcMain.handle("auth:get-session", () => {
-    return buildSessionSnapshot();
+    const snapshot = buildSessionSnapshot();
+    if (snapshot.status === "authenticated" && !cachedProfile) {
+      void refreshUserProfile();
+    }
+    return snapshot;
   });
 
   ipcMain.handle("auth:start-login", async (_event, options?: { action?: "switch_account" }) => {
     try {
-      const serverRes = await startLoopbackAuthServer((token, refreshToken) => {
-        offlineMode = false;
-        getVault().setConstTokens(token, refreshToken);
-        emitSessionChanged();
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.focus();
-        }
-      });
-
-      const accountsBase = (
-        process.env.VITE_ACCOUNTS_URL || DEFAULT_ACCOUNTS_URL
-      ).replace(/\/+$/, "");
-      const actionParam =
-        options?.action === "switch_account"
-          ? "&action=switch_account"
-          : "&prompt=select_account";
-      const targetUrl = `${accountsBase}/?continue=${encodeURIComponent(
-        serverRes.callbackUrl,
-      )}${actionParam}&state=${encodeURIComponent(serverRes.state)}`;
-
-      await shell.openExternal(targetUrl);
-      return { ok: true };
+      const action = options?.action === "switch_account" ? "switch_account" : "login";
+      return await beginConstLoginFlow(action);
     } catch (err) {
       return {
         ok: false,
@@ -228,49 +318,28 @@ function registerIpcHandlers(): void {
     if (!isValidAuthToken(clean)) {
       return { ok: false, error: "Invalid Const Account token format." };
     }
-    offlineMode = false;
+    cachedProfile = null;
     getVault().setConstTokens(clean);
-    return { ok: true, session: emitSessionChanged() };
-  });
-
-  ipcMain.handle("auth:continue-offline", () => {
-    stopLoopbackAuthServer();
-    offlineMode = true;
-    return emitSessionChanged();
+    const snapshot = emitSessionChanged();
+    void refreshUserProfile();
+    return { ok: true, session: snapshot };
   });
 
   ipcMain.handle("auth:sign-out", () => {
     stopLoopbackAuthServer();
-    offlineMode = false;
+    cachedProfile = null;
     getVault().clearConstTokens();
     return emitSessionChanged();
   });
 
   ipcMain.handle("auth:switch-account", async () => {
     stopLoopbackAuthServer();
-    offlineMode = false;
+    cachedProfile = null;
     getVault().clearConstTokens();
     emitSessionChanged();
 
     try {
-      const serverRes = await startLoopbackAuthServer((token, refreshToken) => {
-        offlineMode = false;
-        getVault().setConstTokens(token, refreshToken);
-        emitSessionChanged();
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.focus();
-        }
-      });
-
-      const accountsBase = (
-        process.env.VITE_ACCOUNTS_URL || DEFAULT_ACCOUNTS_URL
-      ).replace(/\/+$/, "");
-      const targetUrl = `${accountsBase}/?continue=${encodeURIComponent(
-        serverRes.callbackUrl,
-      )}&action=switch_account&state=${encodeURIComponent(serverRes.state)}`;
-      await shell.openExternal(targetUrl);
-      return { ok: true };
+      return await beginConstLoginFlow("switch_account");
     } catch (err) {
       return {
         ok: false,

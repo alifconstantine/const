@@ -1,6 +1,6 @@
 import type { SessionSnapshot } from "../vite-env";
 
-const DEFAULT_OFFLINE_FALLBACK: SessionSnapshot = {
+const DEFAULT_UNAUTHENTICATED_SESSION: SessionSnapshot = {
   status: "unauthenticated",
   user: null,
   encryptionAvailable: false,
@@ -11,7 +11,7 @@ export function isElectronRuntime(): boolean {
 }
 
 export async function getDesktopSession(): Promise<SessionSnapshot> {
-  if (!window.translationsDesktop) return DEFAULT_OFFLINE_FALLBACK;
+  if (!window.translationsDesktop) return DEFAULT_UNAUTHENTICATED_SESSION;
   return window.translationsDesktop.getSession();
 }
 
@@ -43,19 +43,8 @@ export async function submitManualConstToken(
   return window.translationsDesktop.submitManualToken(token);
 }
 
-export async function continueOfflineWorkspace(): Promise<SessionSnapshot> {
-  if (!window.translationsDesktop) {
-    return {
-      status: "offline",
-      user: null,
-      encryptionAvailable: false,
-    };
-  }
-  return window.translationsDesktop.continueOffline();
-}
-
 export async function signOutDesktop(): Promise<SessionSnapshot> {
-  if (!window.translationsDesktop) return DEFAULT_OFFLINE_FALLBACK;
+  if (!window.translationsDesktop) return DEFAULT_UNAUTHENTICATED_SESSION;
   return window.translationsDesktop.signOut();
 }
 

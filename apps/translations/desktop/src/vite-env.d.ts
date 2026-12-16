@@ -1,12 +1,13 @@
 /// <reference types="vite/client" />
 
-export type AuthStatus = "unauthenticated" | "authenticated" | "offline";
+export type AuthStatus = "unauthenticated" | "authenticated";
 
 export interface SessionSnapshot {
   status: AuthStatus;
   user: {
     name: string;
     email: string | null;
+    image: string | null;
     tokenHint: string | null;
   } | null;
   encryptionAvailable: boolean;
@@ -19,11 +20,12 @@ export interface TranslationsDesktopBridge {
   closeWindow: () => Promise<void>;
   isMaximized: () => Promise<boolean>;
   onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
+  setThemeMode: (mode: "system" | "light" | "dark") => Promise<void>;
+  setZoomFactor: (factor: number) => void;
   getSession: () => Promise<SessionSnapshot>;
   startLogin: (options?: { action?: "switch_account" }) => Promise<{ ok: boolean; error?: string }>;
   cancelLogin: () => Promise<{ ok: boolean }>;
   submitManualToken: (token: string) => Promise<{ ok: boolean; error?: string; session?: SessionSnapshot }>;
-  continueOffline: () => Promise<SessionSnapshot>;
   signOut: () => Promise<SessionSnapshot>;
   switchAccount: () => Promise<{ ok: boolean; error?: string }>;
   onAuthStateChanged: (cb: (snapshot: SessionSnapshot) => void) => () => void;

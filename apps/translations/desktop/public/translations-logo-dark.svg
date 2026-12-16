@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" color="#ffffff">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="112 112 288 288" role="img" color="#ffffff">
   <title>Const Translations logo</title>
-  <rect width="512" height="512" fill="#161616" />
   <g fill="none" stroke="currentColor" stroke-width="62" stroke-linecap="round">
     <path d="M 200 152 C 146 210 154 282 236 308" />
     <path d="M 276 204 C 358 230 366 302 312 360" />
