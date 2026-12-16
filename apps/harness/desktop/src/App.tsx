@@ -30,6 +30,7 @@ import { ConstLogoIcon, Button, toast, ScrollArea, cn } from "@const/ui";
 import { useQuery } from "convex/react";
 import { api } from "@const/backend/_generated/api";
 import { ConvexClientProvider } from "./components/convex-provider";
+import { SafeWalletObserver } from "./components/safe-credits";
 import { isTelemetryEvent, reduceTelemetry, summarizeTelemetry, estimateVisibleContext, telemetryForHistory, mergeTelemetry, type ChatTelemetry } from "./lib/chat-telemetry";
 import { isAgentCancellation, shouldNotifyAgentFailure } from "./lib/agent-errors";
 import { agentFailureText, sessionNotification } from "./lib/agent-outcomes";
@@ -437,7 +438,7 @@ export function AuthenticatedContent({
   const remote = useRemoteRuntime();
   const { isOnline, isChecking: isCheckingNetwork, recheck: recheckNetwork } = useNetworkStatus();
   const user = useQuery(api.auth.queries.currentUser, {});
-  const wallet = useQuery(api.router.credits.getUserCredits, {});
+  const [walletAvailableUsd, setWalletAvailableUsd] = useState<number | undefined>(undefined);
   const [cachedUser, setCachedUser] = useState<any>(() => {
     try {
       const saved = localStorage.getItem("const_cached_user");
@@ -464,9 +465,9 @@ export function AuthenticatedContent({
       loggedIn: true,
       name: effective?.name || undefined,
       email: effective?.email || undefined,
-      availableUsd: typeof wallet?.availableUsd === "number" ? wallet.availableUsd : undefined,
+      availableUsd: walletAvailableUsd,
     }).catch(() => {});
-  }, [user, cachedUser, wallet?.availableUsd]);
+  }, [user, cachedUser, walletAvailableUsd]);
 
   useEffect(() => {
     const applyExternalModel = (cfg: { activeModel?: string; activeProvider?: string; hubModelUpdatedAt?: number }) => {
@@ -603,6 +604,15 @@ export function AuthenticatedContent({
     setSettingsTab(resolvedTab);
     setIsSettingsOpen(true);
   };
+
+  useEffect(() => {
+    const offSettings = window.electron?.constdive?.onOpenSettingsTab?.((tab) => {
+      handleOpenSettings(tab || "constdive");
+    });
+    return () => {
+      offSettings?.();
+    };
+  }, []);
 
   const handleOpenTrajectoryModal = useCallback((idOrPath?: string) => {
     if (!idOrPath) {
@@ -4240,6 +4250,18 @@ export function AuthenticatedContent({
     }
   };
 
+  const handleSelectConversationRef = useRef<((id: string) => Promise<void>) | null>(null);
+  handleSelectConversationRef.current = handleSelectConversation;
+
+  useEffect(() => {
+    const offFocus = window.electron?.constdive?.onFocusConversation?.((id) => {
+      if (id) void handleSelectConversationRef.current?.(id);
+    });
+    return () => {
+      offFocus?.();
+    };
+  }, []);
+
   const handleRenameConversation = (id: string, title: string) => {
     renameConversation(id, title);
     const updated = loadConversations();
@@ -4628,6 +4650,7 @@ export function AuthenticatedContent({
       )}
       data-right-open={isRightSidebarOpen ? "true" : "false"}
     >
+      <SafeWalletObserver enabled={Boolean(user)} onAvailableUsdChange={setWalletAvailableUsd} />
       {remote?.mobile && !isRightSidebarOpen && (
         <button
           type="button"

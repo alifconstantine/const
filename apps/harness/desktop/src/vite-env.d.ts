@@ -765,6 +765,68 @@ declare global {
         getStatus: () => Promise<RemoteDaemonStatus>;
         onStatusChange: (callback: (status: RemoteDaemonStatus) => void) => () => void;
       };
+      constdive?: {
+        getConfig: () => Promise<import("../electron/constdive/types").ConstDiveConfig>;
+        updateConfig: (
+          patch: Partial<import("../electron/constdive/types").ConstDiveConfig>,
+        ) => Promise<import("../electron/constdive/types").ConstDiveConfig>;
+        getSnapshot: () => Promise<import("../electron/constdive/types").NotchSnapshot>;
+        setInteractive: (interactive: boolean) => Promise<boolean>;
+        openSettings: (tab?: string) => Promise<boolean>;
+        mediaCommand: (
+          action: "toggle" | "next" | "prev" | "seek_fraction" | "seek_delta",
+          value?: number,
+        ) => Promise<boolean>;
+        controlCommand: (
+          action: import("../electron/constdive/types").ConstDiveControlAction,
+          value?: number,
+          target?: string,
+        ) => Promise<boolean>;
+        setSystemMonitor: (enabled: boolean) => Promise<boolean>;
+        addNote: (text: string) => Promise<import("../electron/constdive/types").NotchNote[]>;
+        toggleNote: (id: string) => Promise<import("../electron/constdive/types").NotchNote[]>;
+        deleteNote: (id: string) => Promise<import("../electron/constdive/types").NotchNote[]>;
+        copyClipboard: (text: string) => Promise<boolean>;
+        deleteClipboard: (id: string) => Promise<import("../electron/constdive/types").ClipboardEntry[]>;
+        clearClipboard: () => Promise<import("../electron/constdive/types").ClipboardEntry[]>;
+        addShelfPaths: (paths: string[]) => Promise<{
+          shelfItems: import("../electron/constdive/types").ShelfItem[];
+          importedEvents: number;
+        }>;
+        removeShelfItem: (id: string) => Promise<import("../electron/constdive/types").ShelfItem[]>;
+        clearShelf: () => Promise<import("../electron/constdive/types").ShelfItem[]>;
+        openShelfItem: (filePath: string) => Promise<string>;
+        revealShelfItem: (filePath: string) => Promise<boolean>;
+        addCalendarEvent: (input: {
+          date: string;
+          time?: string;
+          title: string;
+        }) => Promise<import("../electron/constdive/types").CalendarEvent[]>;
+        deleteCalendarEvent: (id: string) => Promise<import("../electron/constdive/types").CalendarEvent[]>;
+        importIcs: (filePath?: string) => Promise<{
+          imported: number;
+          events: import("../electron/constdive/types").CalendarEvent[];
+        }>;
+        dismissActivity: () => Promise<boolean>;
+        respondApproval: (payload: {
+          conversationId: string;
+          approvalId: string;
+          decision: "allow_once" | "deny";
+        }) => Promise<boolean>;
+        focusConversation: (conversationId: string) => Promise<boolean>;
+        openOsSettings: (target: "wifi" | "bluetooth") => Promise<boolean>;
+        refreshSensors: () => Promise<boolean>;
+        onSnapshot: (
+          callback: (snapshot: import("../electron/constdive/types").NotchSnapshot) => void,
+        ) => () => void;
+        onConfigUpdated: (
+          callback: (config: import("../electron/constdive/types").ConstDiveConfig) => void,
+        ) => () => void;
+        onOpenSettingsTab: (callback: (tab: string) => void) => () => void;
+        onFocusConversation: (callback: (conversationId: string) => void) => () => void;
+        onThemeUpdated: (callback: (theme: "dark" | "light") => void) => () => void;
+        onLanguageUpdated: (callback: (lang: string) => void) => () => void;
+      };
     };
   }
 }

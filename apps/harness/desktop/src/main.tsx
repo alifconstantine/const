@@ -3,14 +3,22 @@ import { installReactMeasureCleanup, installRendererHeartbeat } from "./lib/rend
 // Suppress OpenUI floating devtools inspector widget across all environments
 (globalThis as Record<symbol, unknown>)[Symbol.for("openui.devtools.autoMount")] = true;
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { Toaster } from "@const/ui";
-import App from "./App";
 import { initThemeListener } from "./lib/theme";
 import { I18nProvider } from "./lib/i18n";
 import { initializeSkillStorage } from "./lib/skills/skills-service";
 import "./index.css";
+
+const surfaceParam =
+  typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("surface")
+    : null;
+const isNotchSurface = surfaceParam === "constdive-notch";
+
+const App = lazy(() => import("./App"));
+const NotchApp = lazy(() => import("./components/constdive/NotchApp"));
 
 const cleanups: Array<() => void> = [];
 if (import.meta.env.DEV && typeof PerformanceObserver !== "undefined") cleanups.push(installReactMeasureCleanup());
@@ -25,14 +33,18 @@ window.addEventListener("unhandledrejection", (e) => {
   console.error("[Desktop Unhandled Rejection]", e.reason);
 });
 
-// Initialize system theme listener & seed agent skills catalog
-try {
-  initThemeListener();
-} catch (err) {
-  console.warn("Failed to initialize theme listener:", err);
-}
+if (isNotchSurface) {
+  document.documentElement.classList.add("constdive-surface");
+} else {
+  // Initialize system theme listener & seed agent skills catalog
+  try {
+    initThemeListener();
+  } catch (err) {
+    console.warn("Failed to initialize theme listener:", err);
+  }
 
-initializeSkillStorage().catch((err) => console.warn("Failed to initialize skills on startup:", err));
+  initializeSkillStorage().catch((err) => console.warn("Failed to initialize skills on startup:", err));
+}
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -84,8 +96,15 @@ class AppErrorBoundary extends React.Component<
             <p className="text-xs text-[#a0a0a5] leading-relaxed">
               An unexpected error occurred during rendering. You can reload or reset the workspace cache to restore normal operation.
             </p>
-            <div className="bg-[#121214] border border-[#27272a] rounded-lg p-3 max-h-36 overflow-auto font-mono text-[11px] text-red-300">
+            <div className="bg-[#121214] border border-[#27272a] rounded-lg p-3 max-h-36 overflow-auto font-mono text-[11px] text-red-300 whitespace-pre-wrap break-words">
               {this.state.error?.message || String(this.state.error)}
+              {(() => {
+                const err = this.state.error as { data?: unknown } | null;
+                if (!err || typeof err !== "object" || !("data" in err) || err.data === undefined) {
+                  return null;
+                }
+                return `\nDetail: ${typeof err.data === "string" ? err.data : JSON.stringify(err.data)}`;
+              })()}
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -115,12 +134,22 @@ const rootElement = document.getElementById("root");
 if (rootElement) {
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>
-      <AppErrorBoundary>
+      {isNotchSurface ? (
         <I18nProvider>
-          <App />
-          <Toaster position="bottom-right" />
+          <Suspense fallback={null}>
+            <NotchApp />
+          </Suspense>
         </I18nProvider>
-      </AppErrorBoundary>
+      ) : (
+        <AppErrorBoundary>
+          <I18nProvider>
+            <Suspense fallback={null}>
+              <App />
+              <Toaster position="bottom-right" />
+            </Suspense>
+          </I18nProvider>
+        </AppErrorBoundary>
+      )}
     </React.StrictMode>
   );
 }

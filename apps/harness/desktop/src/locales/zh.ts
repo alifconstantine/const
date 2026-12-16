@@ -1,10 +1,12 @@
 import { mcpTranslations } from "./mcp";
+import { constDiveTranslations } from "./constdive";
 import { updateStrings } from "../../../shared/updates/strings";
 import type { TranslationDictionary } from "./types";
 
 export const zh: TranslationDictionary = {
   updates: updateStrings("zh"),
   mcp: mcpTranslations.zh,
+  constDive: constDiveTranslations.zh,
   activity: {
     title: "活动",
     jobs: "后台任务",

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useQuery } from "convex/react";
-import { api } from "@const/backend/_generated/api";
+import { SafeWalletObserver } from "../safe-credits";
 import { useTranslation } from "../../lib/i18n";
 import { modelDisplayName } from "../../lib/model-identity";
 import { SubscriptionProvidersPanel } from "./subscription-providers-panel";
@@ -66,7 +65,7 @@ export function ModelSettings({
   onActiveModelChanged,
 }: ModelSettingsProps) {
   const { t } = useTranslation();
-  const wallet = useQuery(api.router.credits.getUserCredits, {});
+  const [walletAvailableUsd, setWalletAvailableUsd] = useState<number | undefined>(undefined);
   // 1. Modality category state: "llm" | "stt" | "speech" | "image" | "video"
   const [activeCategory, setActiveCategory] =
     useState<ModelCategory>(initialCategory);
@@ -707,6 +706,7 @@ export function ModelSettings({
 
   return (
     <div className="w-full min-w-0 flex flex-col space-y-5 pb-6 font-sans">
+      <SafeWalletObserver onAvailableUsdChange={setWalletAvailableUsd} />
       {/* Top Toolbar Row: Modality Sliding Switcher (Left) & Add Provider Dropdown (Right) */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         {/* Modality Sliding Pill Switcher - exact height h-9 */}
@@ -815,7 +815,7 @@ export function ModelSettings({
         <SubscriptionProvidersPanel
           constProvider={constRouterProvider}
           activeModelId={config.llm.activeModelId}
-          constAvailableUsd={wallet?.availableUsd}
+          constAvailableUsd={walletAvailableUsd}
           onSelectModel={(modelId, providerId) =>
             handleSetDefaultModel(modelId, providerId)
           }

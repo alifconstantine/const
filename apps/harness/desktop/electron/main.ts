@@ -109,6 +109,7 @@ import type { AgentSessionEnded } from "../src/lib/agent-outcomes";
 import { monitorMainRenderer } from "./renderer-health";
 import { rendererHealthStrings } from "../../shared/renderer-health-strings";
 import { HubStatusBridge, type HubAccountUpdate } from "./hub-status-bridge";
+import { ConstDiveController, registerConstDiveIpc } from "./constdive/ipc";
 
 // Native Browser Use is powered by `agent-browser` (Phase 1).
 // Native Computer Use is powered by `agent-desktop` (Phase 2).
@@ -138,6 +139,8 @@ registerGlobalComputerToolHandler(async (toolName, args, context) => {
 });
 
 app.on("before-quit", () => {
+  isQuitting = true;
+  constDiveController?.shutdown();
   void browserController.shutdown();
   computerController.shutdown();
 });
@@ -556,6 +559,9 @@ function saveUserConfig(config: Partial<UserConfig>): UserConfig {
   } catch (err) {
     console.error("[Electron Main] Failed to write config.json:", err);
   }
+  if (config.language !== undefined) {
+    constDiveController?.syncLanguage(config.language);
+  }
   hubStatusBridge?.syncFromConfig(merged);
   return merged;
 }
@@ -683,6 +689,8 @@ if (!app.isPackaged) {
 }
 
 let win: BrowserWindow | null = null;
+let isQuitting = false;
+let constDiveController: ConstDiveController | null = null;
 let pendingDeepLink: string | null = null;
 let activeLoginSessionState: string | null = null;
 let lastAuthToken: string | null = null;
@@ -882,6 +890,12 @@ function createWindow() {
   win.show();
 
   browserController.setParentWindow(win);
+  win.on("close", (event) => {
+    if (!isQuitting && constDiveController?.shouldMinimizeToTray()) {
+      event.preventDefault();
+      win?.hide();
+    }
+  });
   win.on("closed", () => {
     void remoteDaemon.stop(false);
     browserController.setParentWindow(null);
@@ -923,6 +937,7 @@ function createWindow() {
   });
 
   nativeTheme.on("updated", () => {
+    constDiveController?.syncTheme(nativeTheme.shouldUseDarkColors);
     if (win && !win.isDestroyed()) {
       win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#0c0c0c" : "#ffffff");
       sendDesktopEvent(win.webContents, "theme:system-changed", nativeTheme.shouldUseDarkColors ? "dark" : "light");
@@ -1080,6 +1095,7 @@ app.whenReady().then(() => {
         const dark = nativeTheme.shouldUseDarkColors;
         win.setBackgroundColor(dark ? "#0c0c0c" : "#ffffff");
       }
+      constDiveController?.syncTheme(nativeTheme.shouldUseDarkColors);
       return { isDark: nativeTheme.shouldUseDarkColors, themeSource: nativeTheme.themeSource };
     } catch (err) {
       console.error("[Electron Main] Failed to setThemeMode:", err);
@@ -2559,6 +2575,7 @@ async function resolveLlmExecutionRoute(
 
   const finishSession = (session: ActiveAgentSession) => {
     if (!activeSessions.release(session.conversationId, session.runId)) return;
+    constDiveController?.onHarnessSessionEnded(session.conversationId, session.runId);
     for (const [instructionId, instruction] of session.sideInstructions) {
       if (instruction.status === "queued") recordSideReceipt(instruction.sideChatId, instructionId, "expired", session.runId);
     }
@@ -2811,6 +2828,12 @@ async function resolveLlmExecutionRoute(
       };
       if (appUpdates.getState().status === "installing") return { success: false, error: updateStrings(loadUserConfig().language || "en").installing };
       if (!activeSessions.claim(convoId, agentSession)) return { success: false, alreadyRunning: true };
+      constDiveController?.onHarnessSessionStarted({
+        conversationId: convoId,
+        runId,
+        objective: agentSession.snapshot.objective,
+        startedAt: agentSession.startedAt,
+      });
       pendingStarts.delete(convoId);
       const savedHistory = payload.sessionKind === "companion"
         ? conversationDb.getConversation(payload.parentConversationId!)?.sideConversations?.find(side => side.id === convoId)?.messages
@@ -2877,6 +2900,7 @@ async function resolveLlmExecutionRoute(
               }
             }
             eventForwarder.forward(agentEvent);
+            constDiveController?.onHarnessAgentEvent(convoId, runId, agentEvent);
             conversationDb.appendTranscriptEvent(convoId, agentEvent);
             if (agentEvent.type === "todo_update") {
               const live = remoteLive.get(convoId);
@@ -4174,13 +4198,71 @@ async function resolveLlmExecutionRoute(
     return browserController.getAllowedDomains();
   });
 
+  constDiveController = new ConstDiveController({
+    harnessHomeDir,
+    getMainWindow: () => win,
+    getInitialLanguage: () => loadUserConfig().language || "en",
+    onResolveApproval: (conversationId, approvalId, decision) => {
+      const session = activeSessions.get(conversationId);
+      if (session?.agent && typeof session.agent.resolveApproval === "function") {
+        return Boolean(
+          session.agent.resolveApproval(approvalId, {
+            approvalId,
+            decision,
+          }),
+        );
+      }
+      return false;
+    },
+    onFocusConversation: (conversationId) => {
+      if (win && !win.isDestroyed()) {
+        sendDesktopEvent(win.webContents, "constdive:focus-conversation-ui", conversationId);
+      }
+    },
+    onQuitApp: () => {
+      isQuitting = true;
+      app.quit();
+    },
+  });
+  registerConstDiveIpc(constDiveController);
+  constDiveController.init();
+
   createWindow();
 
   restoreSavedRemoteSession();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+      constDiveController = new ConstDiveController({
+    harnessHomeDir,
+    getMainWindow: () => win,
+    getInitialLanguage: () => loadUserConfig().language || "en",
+    onResolveApproval: (conversationId, approvalId, decision) => {
+      const session = activeSessions.get(conversationId);
+      if (session?.agent && typeof session.agent.resolveApproval === "function") {
+        return Boolean(
+          session.agent.resolveApproval(approvalId, {
+            approvalId,
+            decision,
+          }),
+        );
+      }
+      return false;
+    },
+    onFocusConversation: (conversationId) => {
+      if (win && !win.isDestroyed()) {
+        sendDesktopEvent(win.webContents, "constdive:focus-conversation-ui", conversationId);
+      }
+    },
+    onQuitApp: () => {
+      isQuitting = true;
+      app.quit();
+    },
+  });
+  registerConstDiveIpc(constDiveController);
+  constDiveController.init();
+
+  createWindow();
       restoreSavedRemoteSession();
     }
   });
