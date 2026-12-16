@@ -2,7 +2,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 
 use crate::EventSink;
-use crate::protocol::{AudioOutputDeviceInfo, ControlsPayload, SensorEvent};
+use crate::protocol::{AppAudioSessionInfo, AudioOutputDeviceInfo, ControlsPayload, SensorEvent};
 
 #[derive(Clone, Debug)]
 pub enum ControlsCmd {
@@ -96,8 +96,11 @@ fn run_controls_worker(rx: mpsc::Receiver<ControlsCmd>, sink: Arc<EventSink>) {
                             action: next_act,
                             value: next_val,
                             target: next_tgt,
-                        } if (next_act == "set_volume" || next_act == "set_brightness")
-                            && next_act == latest_action =>
+                        } if ((next_act == "set_volume" || next_act == "set_brightness")
+                            && next_act == latest_action)
+                            || (next_act == "set_app_volume"
+                                && next_act == latest_action
+                                && next_tgt == latest_target) =>
                         {
                             latest_value = next_val;
                             latest_target = next_tgt;
@@ -171,18 +174,21 @@ mod windows_impl {
     use super::*;
     use crate::bluetooth::has_bluetooth_radio;
     use crate::wifi::has_wifi_interface;
+    use std::collections::HashMap;
     use windows::Devices::Radios::{Radio, RadioKind, RadioState};
     use windows::Win32::Devices::Display::{
         DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
         GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
     };
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-    use windows::Win32::Foundation::{E_POINTER, POINT};
+    use windows::Win32::Foundation::{CloseHandle, E_POINTER, POINT, S_OK};
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE_ACTIVE, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
-        eCommunications, eConsole, eMultimedia, eRender,
+        AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, ERole,
+        IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
+        IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eCapture, eCommunications,
+        eConsole, eMultimedia, eRender,
     };
     use windows::Win32::System::Com::{
         CLSCTX, CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance, CoInitializeSecurity,
@@ -192,13 +198,17 @@ mod windows_impl {
     use windows::Win32::System::Power::{
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
     };
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows::Win32::System::Variant::{VARIANT, VT_UI1};
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
     use windows::Win32::System::Wmi::{
         IWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
         WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE, WbemLocator,
     };
-    use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, w};
+    use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, w};
 
     const RPC_C_AUTHN_WINNT: u32 = 10;
     const RPC_C_AUTHZ_NONE: u32 = 0;
@@ -295,6 +305,7 @@ mod windows_impl {
             let render_vol = self.read_render_volume();
             let capture_mute = self.read_capture_mute();
             let output_devices = self.list_output_devices();
+            let app_sessions = self.list_app_sessions();
 
             ControlsPayload {
                 volume_supported: render_vol.is_some(),
@@ -303,6 +314,7 @@ mod windows_impl {
                 mic_mute_supported: capture_mute.is_some(),
                 mic_muted: capture_mute.unwrap_or(false),
                 output_devices,
+                app_sessions,
                 brightness_supported: self.cached_brightness.is_some(),
                 brightness_percent: self.cached_brightness,
                 wifi_available: self.wifi_available,
@@ -338,6 +350,22 @@ mod windows_impl {
                                 let _ = set_default_endpoint_via_policy_config(trimmed);
                             }
                         }
+                    }
+                    false
+                }
+                "set_app_volume" => {
+                    if let (Some(pid_str), Some(val)) = (target, value)
+                        && let Ok(pid) = pid_str.trim().parse::<u32>()
+                    {
+                        self.set_app_volume(pid, clamp_percent(val));
+                    }
+                    false
+                }
+                "toggle_app_mute" => {
+                    if let Some(pid_str) = target
+                        && let Ok(pid) = pid_str.trim().parse::<u32>()
+                    {
+                        self.toggle_app_mute(pid);
                     }
                     false
                 }
@@ -518,6 +546,246 @@ mod windows_impl {
                     .then_with(|| a.id.cmp(&b.id))
             });
             devices
+        }
+
+        fn default_render_session_enumerator(&mut self) -> Option<IAudioSessionEnumerator> {
+            let enumerator = self.ensure_enumerator()?;
+            let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+            let manager =
+                unsafe { activate_endpoint::<IAudioSessionManager2>(&device, CLSCTX_ALL) }.ok()?;
+            unsafe { manager.GetSessionEnumerator() }.ok()
+        }
+
+        fn list_app_sessions(&mut self) -> Vec<AppAudioSessionInfo> {
+            let Some(session_enum) = self.default_render_session_enumerator() else {
+                return Vec::new();
+            };
+            let count = unsafe { session_enum.GetCount() }.unwrap_or(0);
+            let mut by_pid: HashMap<u32, (bool, AppAudioSessionInfo)> = HashMap::new();
+
+            for i in 0..count {
+                let Ok(ctrl) = (unsafe { session_enum.GetSession(i) }) else {
+                    continue;
+                };
+                let state = unsafe { ctrl.GetState() }.ok();
+                if state == Some(AudioSessionStateExpired) {
+                    continue;
+                }
+                let is_active = state == Some(AudioSessionStateActive);
+
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
+                    continue;
+                }
+                let Ok(pid) = (unsafe { ctrl2.GetProcessId() }) else {
+                    continue;
+                };
+                if pid == 0 {
+                    continue;
+                }
+                let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() else {
+                    continue;
+                };
+                let scalar = unsafe { vol_iface.GetMasterVolume() }.unwrap_or(1.0);
+                let volume_percent = clamp_percent((scalar as f64) * 100.0);
+                let muted = unsafe { vol_iface.GetMute() }
+                    .map(|b| b.as_bool())
+                    .unwrap_or(false);
+
+                let name = process_name_for_pid(pid)
+                    .or_else(|| session_display_name(&ctrl2))
+                    .unwrap_or_else(|| format!("App ({pid})"));
+
+                match by_pid.get(&pid) {
+                    Some((existing_active, _)) if *existing_active || !is_active => {}
+                    _ => {
+                        by_pid.insert(
+                            pid,
+                            (
+                                is_active,
+                                AppAudioSessionInfo {
+                                    pid,
+                                    name,
+                                    volume_percent,
+                                    muted,
+                                },
+                            ),
+                        );
+                    }
+                }
+            }
+
+            let mut sessions: Vec<AppAudioSessionInfo> =
+                by_pid.into_values().map(|(_, s)| s).collect();
+            sessions.sort_by(|a, b| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+                    .then_with(|| a.pid.cmp(&b.pid))
+            });
+            sessions
+        }
+
+        fn set_app_volume(&mut self, pid: u32, percent: u8) {
+            if pid == 0 {
+                return;
+            }
+            let Some(session_enum) = self.default_render_session_enumerator() else {
+                return;
+            };
+            let scalar = (percent.min(100) as f32) / 100.0;
+            let count = unsafe { session_enum.GetCount() }.unwrap_or(0);
+
+            for i in 0..count {
+                let Ok(ctrl) = (unsafe { session_enum.GetSession(i) }) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
+                    continue;
+                }
+                if unsafe { ctrl2.GetProcessId() }.ok() != Some(pid) {
+                    continue;
+                }
+                let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() else {
+                    continue;
+                };
+                if unsafe { vol_iface.SetMasterVolume(scalar, std::ptr::null()) }.is_ok()
+                    && percent > 0
+                {
+                    let _ = unsafe { vol_iface.SetMute(false, std::ptr::null()) };
+                }
+            }
+        }
+
+        fn toggle_app_mute(&mut self, pid: u32) {
+            if pid == 0 {
+                return;
+            }
+            let Some(session_enum) = self.default_render_session_enumerator() else {
+                return;
+            };
+            let count = unsafe { session_enum.GetCount() }.unwrap_or(0);
+            let mut matching: Vec<(bool, ISimpleAudioVolume)> = Vec::new();
+
+            for i in 0..count {
+                let Ok(ctrl) = (unsafe { session_enum.GetSession(i) }) else {
+                    continue;
+                };
+                let state = unsafe { ctrl.GetState() }.ok();
+                if state == Some(AudioSessionStateExpired) {
+                    continue;
+                }
+                let is_active = state == Some(AudioSessionStateActive);
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
+                    continue;
+                }
+                if unsafe { ctrl2.GetProcessId() }.ok() != Some(pid) {
+                    continue;
+                }
+                if let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() {
+                    matching.push((is_active, vol_iface));
+                }
+            }
+
+            if matching.is_empty() {
+                return;
+            }
+            let primary = matching
+                .iter()
+                .find(|(active, _)| *active)
+                .unwrap_or(&matching[0]);
+            let Ok(current_muted) = (unsafe { primary.1.GetMute() }) else {
+                return;
+            };
+            let next_muted = !current_muted.as_bool();
+            for (_, vol_iface) in &matching {
+                let _ = unsafe { vol_iface.SetMute(next_muted, std::ptr::null()) };
+            }
+        }
+    }
+
+    fn process_name_for_pid(pid: u32) -> Option<String> {
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let query_ok = unsafe {
+            QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+        }
+        .is_ok();
+        let _ = unsafe { CloseHandle(handle) };
+        if !query_ok || len == 0 {
+            return None;
+        }
+        let raw = String::from_utf16_lossy(&buf[..len as usize]);
+        let cleaned = clean_process_name(&raw);
+        (!cleaned.is_empty()).then_some(cleaned)
+    }
+
+    fn session_display_name(ctrl2: &IAudioSessionControl2) -> Option<String> {
+        let pwstr = unsafe { ctrl2.GetDisplayName() }.ok()?;
+        let raw = unsafe { pwstr.to_string() }.ok();
+        unsafe { CoTaskMemFree(Some(pwstr.0 as *const _)) };
+        let text = raw?;
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.starts_with('@') {
+            return None;
+        }
+        let cleaned = clean_process_name(trimmed);
+        (!cleaned.is_empty()).then_some(cleaned)
+    }
+
+    fn clean_process_name(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        let file_name = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
+        let stem = if file_name.len() > 4
+            && file_name[file_name.len() - 4..].eq_ignore_ascii_case(".exe")
+        {
+            &file_name[..file_name.len() - 4]
+        } else {
+            file_name
+        };
+        let lower = stem.to_ascii_lowercase();
+        let known = [
+            ("spotify", "Spotify"),
+            ("chrome", "Chrome"),
+            ("msedge", "Edge"),
+            ("firefox", "Firefox"),
+            ("brave", "Brave"),
+            ("discord", "Discord"),
+            ("vlc", "VLC"),
+            ("telegram", "Telegram"),
+            ("whatsapp", "WhatsApp"),
+            ("steam", "Steam"),
+            ("applemusic", "Apple Music"),
+            ("itunes", "iTunes"),
+            ("foobar2000", "foobar2000"),
+            ("electron", "Const Harness"),
+        ];
+        for (needle, label) in known {
+            if lower.contains(needle) {
+                return label.to_string();
+            }
+        }
+        let mut chars = stem.chars();
+        match chars.next() {
+            None => String::new(),
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         }
     }
 

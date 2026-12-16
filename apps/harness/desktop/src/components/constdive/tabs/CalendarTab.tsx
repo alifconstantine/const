@@ -89,7 +89,7 @@ export function CalendarTab({
   return (
     <div className="h-full grid grid-cols-12 gap-2.5">
       {/* Left: 6x7 Month Grid */}
-      <div className={`col-span-5 rounded-2xl ${cardBg} p-3 flex flex-col justify-between`}>
+      <div className={`col-span-5 rounded-2xl ${cardBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs font-medium ${textPrimary}`}>
             {monthLabel}
@@ -146,7 +146,7 @@ export function CalendarTab({
                 key={cell.iso}
                 type="button"
                 onClick={() => setSelectedDate(cell.iso!)}
-                className={`relative rounded-lg text-[11px] tabular-nums flex flex-col items-center justify-center transition-colors cursor-pointer outline-none ${
+                className={`relative rounded-md text-[10px] tabular-nums flex flex-col items-center justify-center transition-colors cursor-pointer outline-none ${
                   isSelected
                     ? "bg-[#0066ff] text-white font-medium"
                     : isToday
@@ -171,7 +171,7 @@ export function CalendarTab({
       </div>
 
       {/* Right: Day Agenda + Import .ics */}
-      <div className={`col-span-7 rounded-2xl ${cardBg} p-3 flex flex-col gap-2`}>
+      <div className={`col-span-7 rounded-2xl ${cardBg} p-2.5 flex flex-col gap-1.5`}>
         <div className="flex items-center justify-between gap-2 shrink-0">
           <span className={`text-xs font-medium tabular-nums ${textPrimary}`}>
             {selectedDate}
@@ -225,7 +225,7 @@ export function CalendarTab({
           }
         >
           {dayEvents.length === 0 ? (
-            <div className={`py-8 text-center text-xs ${textMuted}`}>
+            <div className={`py-5 text-center text-xs ${textMuted}`}>
               {t("constDive.calendarEmpty")}
             </div>
           ) : (

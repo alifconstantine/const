@@ -9,9 +9,11 @@ import {
   ChevronUp,
   Clipboard,
   FolderKanban,
+  Gauge,
+  MessageSquare,
   Music2,
+  Settings,
   Settings2,
-  SlidersHorizontal,
   StickyNote,
   Timer,
   Wifi,
@@ -33,6 +35,7 @@ import {
 } from "./LiveActivityStrip";
 import { NotchShell } from "./NotchShell";
 import { CalendarTab } from "./tabs/CalendarTab";
+import { ChatTab } from "./tabs/ChatTab";
 import { ClipboardTab } from "./tabs/ClipboardTab";
 import { ControlsTab } from "./tabs/ControlsTab";
 import { NotesTab } from "./tabs/NotesTab";
@@ -45,9 +48,11 @@ import {
   type NotchTimerMode,
   type NotchTimerState,
 } from "./tabs/TimerTab";
+import { UsageTab } from "./tabs/UsageTab";
 
 const EXPANDED_WIDTH = 620;
-const EXPANDED_HEIGHT = 342;
+const EXPANDED_HEIGHT = 248;
+const CHAT_EXPANDED_HEIGHT = 480;
 const COLLAPSED_HEIGHT = 34;
 
 const INITIAL_SNAPSHOT: NotchSnapshot = {
@@ -117,7 +122,9 @@ const TAB_ITEMS: ReadonlyArray<{
   icon: typeof Music2;
   labelKey: string;
 }> = [
-  { id: "controls", icon: SlidersHorizontal, labelKey: "constDive.tabControls" },
+  { id: "chat", icon: MessageSquare, labelKey: "constDive.tabChat" },
+  { id: "usage", icon: Gauge, labelKey: "constDive.tabUsage" },
+  { id: "controls", icon: Settings2, labelKey: "constDive.tabControls" },
   { id: "media", icon: Music2, labelKey: "constDive.tabMedia" },
   { id: "system", icon: Activity, labelKey: "constDive.tabSystem" },
   { id: "timer", icon: Timer, labelKey: "constDive.tabTimer" },
@@ -132,17 +139,21 @@ export default function NotchApp() {
   const [snapshot, setSnapshot] = useState<NotchSnapshot>(INITIAL_SNAPSHOT);
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<NotchTabId>("controls");
+  const [chatMounted, setChatMounted] = useState(false);
   const [autoRevealed, setAutoRevealed] = useState(false);
   const [showAgentsStrip, setShowAgentsStrip] = useState(false);
   const [timer, setTimer] = useState<NotchTimerState>({
-    mode: "focus",
+    mode: "timer",
     running: false,
-    durationSecs: 25 * 60,
-    remainingSecs: 25 * 60,
+    hasStarted: false,
+    durationSecs: 4 * 60,
+    remainingSecs: 4 * 60,
     elapsedSecs: 0,
+    laps: [],
   });
 
   const hoverTimerRef = useRef<number | null>(null);
+  const suspendBlurCollapseRef = useRef(false);
   const dark = snapshot.theme === "dark";
 
   // Sync Tailwind dark class inside Notch window
@@ -192,6 +203,12 @@ export default function NotchApp() {
     }
   }, [enabledTabs, activeTab]);
 
+  useEffect(() => {
+    if (expanded && activeTab === "chat") {
+      setChatMounted(true);
+    }
+  }, [expanded, activeTab]);
+
   // Background timer tick so collapsed pill countdown stays live across tabs
   useEffect(() => {
     if (!timer.running) return;
@@ -202,7 +219,12 @@ export default function NotchApp() {
           return { ...prev, elapsedSecs: prev.elapsedSecs + 1 };
         }
         if (prev.remainingSecs <= 1) {
-          return { ...prev, running: false, remainingSecs: 0 };
+          return {
+            ...prev,
+            running: false,
+            hasStarted: false,
+            remainingSecs: 0,
+          };
         }
         return { ...prev, remainingSecs: prev.remainingSecs - 1 };
       });
@@ -214,12 +236,13 @@ export default function NotchApp() {
   useEffect(() => {
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented) {
         setExpanded(false);
         setShowAgentsStrip(false);
       }
     };
     const onBlur = () => {
+      if (suspendBlurCollapseRef.current) return;
       setExpanded(false);
       setShowAgentsStrip(false);
     };
@@ -250,7 +273,11 @@ export default function NotchApp() {
   const targetWidth = expanded
     ? EXPANDED_WIDTH
     : computeCollapsedWidth(snapshot, collapsedTimerInfo);
-  const targetHeight = expanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT;
+  const targetHeight = expanded
+    ? activeTab === "chat"
+      ? CHAT_EXPANDED_HEIGHT
+      : EXPANDED_HEIGHT
+    : COLLAPSED_HEIGHT;
 
   const hasUrgentSignal = Boolean(
     snapshot.activeBanner ||
@@ -276,26 +303,32 @@ export default function NotchApp() {
     setTimer((prev) => ({
       ...prev,
       mode,
-      running: false,
-      remainingSecs: mode === "focus" ? 25 * 60 : 15 * 60,
-      durationSecs: mode === "focus" ? 25 * 60 : 15 * 60,
-      elapsedSecs: 0,
     }));
   };
 
-  const handleTimerSetDuration = (mins: number) => {
+  const handleTimerSetDurationSecs = (totalSecs: number) => {
+    const safe = Math.max(0, Math.round(totalSecs));
     setTimer((prev) => ({
       ...prev,
       running: false,
-      durationSecs: mins * 60,
-      remainingSecs: mins * 60,
+      hasStarted: false,
+      durationSecs: safe,
+      remainingSecs: safe,
     }));
   };
 
   const handleTimerToggleRun = () => {
     setTimer((prev) => {
-      if (prev.mode !== "stopwatch" && prev.remainingSecs === 0) {
-        return { ...prev, running: true, remainingSecs: prev.durationSecs };
+      if (prev.mode !== "stopwatch") {
+        const baseSecs =
+          prev.remainingSecs === 0 ? prev.durationSecs : prev.remainingSecs;
+        if (baseSecs <= 0) return prev;
+        return {
+          ...prev,
+          running: !prev.running,
+          hasStarted: true,
+          remainingSecs: baseSecs,
+        };
       }
       return { ...prev, running: !prev.running };
     });
@@ -305,8 +338,17 @@ export default function NotchApp() {
     setTimer((prev) => ({
       ...prev,
       running: false,
+      hasStarted: false,
       remainingSecs: prev.durationSecs,
       elapsedSecs: 0,
+      laps: prev.mode === "stopwatch" ? [] : prev.laps,
+    }));
+  };
+
+  const handleTimerLap = () => {
+    setTimer((prev) => ({
+      ...prev,
+      laps: [prev.elapsedSecs, ...prev.laps].slice(0, 30),
     }));
   };
 
@@ -354,7 +396,7 @@ export default function NotchApp() {
       }}
       onFilesDropped={(paths) => void handleFilesDropped(paths)}
     >
-      {!expanded ? (
+      {!expanded && (
         <motion.div
           key="collapsed"
           initial={snapshot.config.reduceMotion ? false : { opacity: 0.7 }}
@@ -388,13 +430,14 @@ export default function NotchApp() {
             }}
           />
         </motion.div>
-      ) : (
+      )}
+      {(expanded || chatMounted) && (
         <motion.div
           key="expanded"
           initial={snapshot.config.reduceMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
+          animate={{ opacity: expanded ? 1 : 0 }}
           transition={{ duration: snapshot.config.reduceMotion ? 0 : 0.14 }}
-          className="w-full h-full px-4 pt-3 pb-3.5 flex flex-col gap-2.5"
+          className={expanded ? "w-full h-full px-3.5 pt-2.5 pb-3 flex flex-col gap-2" : "hidden"}
         >
           {/* Header Strip */}
           <div className="flex items-center justify-between gap-2 shrink-0">
@@ -411,7 +454,7 @@ export default function NotchApp() {
                       setActiveTab(tab.id);
                     }}
                     title={t(tab.labelKey as any)}
-                    className={`relative px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer outline-none ${
+                    className={`relative px-2 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer outline-none ${
                       active ? textPrimary : textMuted
                     }`}
                   >
@@ -505,7 +548,7 @@ export default function NotchApp() {
                 title={t("constDive.settingsButtonTitle")}
                 className={`size-7 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer outline-none ${chipBg}`}
               >
-                <Settings2 className="size-3.5" />
+                <Settings className="size-3.5" />
               </button>
 
               <button
@@ -605,7 +648,18 @@ export default function NotchApp() {
 
           {/* Active Tab Content */}
           <div className="flex-1 min-h-0">
-            {activeTab === "controls" && (
+            {chatMounted && (
+              <div className={expanded && activeTab === "chat" ? "h-full w-full" : "hidden"}>
+                <ChatTab
+                  dark={dark}
+                  onSuspendBlurCollapse={(suspended) => {
+                    suspendBlurCollapseRef.current = suspended;
+                  }}
+                />
+              </div>
+            )}
+            {expanded && activeTab === "usage" && <UsageTab dark={dark} />}
+            {expanded && activeTab === "controls" && (
               <ControlsTab
                 controls={snapshot.controls}
                 wifi={snapshot.wifi}
@@ -613,36 +667,38 @@ export default function NotchApp() {
                 dark={dark}
               />
             )}
-            {activeTab === "media" && (
+            {expanded && activeTab === "media" && (
               <NowPlayingTab media={snapshot.media} dark={dark} />
             )}
-            {activeTab === "system" && (
+            {expanded && activeTab === "system" && (
               <SystemMonitorTab
                 system={snapshot.system}
                 power={snapshot.power}
                 dark={dark}
               />
             )}
-            {activeTab === "timer" && (
+            {expanded && activeTab === "timer" && (
               <TimerTab
                 state={timer}
                 dark={dark}
+                use24hClock={snapshot.config.use24hClock}
                 onSetMode={handleTimerSetMode}
-                onSetDuration={handleTimerSetDuration}
+                onSetDurationSecs={handleTimerSetDurationSecs}
                 onToggleRun={handleTimerToggleRun}
                 onReset={handleTimerReset}
+                onLap={handleTimerLap}
               />
             )}
-            {activeTab === "notes" && (
+            {expanded && activeTab === "notes" && (
               <NotesTab notes={snapshot.notes} dark={dark} />
             )}
-            {activeTab === "clipboard" && (
+            {expanded && activeTab === "clipboard" && (
               <ClipboardTab entries={snapshot.clipboardHistory} dark={dark} />
             )}
-            {activeTab === "shelf" && (
+            {expanded && activeTab === "shelf" && (
               <ShelfTab items={snapshot.shelfItems} dark={dark} />
             )}
-            {activeTab === "calendar" && (
+            {expanded && activeTab === "calendar" && (
               <CalendarTab events={snapshot.calendarEvents} dark={dark} />
             )}
           </div>

@@ -48,7 +48,7 @@ export function ClipboardTab({
   };
 
   return (
-    <div className={`h-full rounded-2xl ${cardBg} p-3 flex flex-col gap-2.5`}>
+    <div className={`h-full rounded-2xl ${cardBg} p-2.5 flex flex-col gap-2`}>
       <div className="flex items-center gap-2 shrink-0">
         <div className="relative flex-1 min-w-0">
           <Search
@@ -83,7 +83,7 @@ export function ClipboardTab({
         }
       >
         {filtered.length === 0 ? (
-          <div className={`py-10 text-center text-xs ${textMuted}`}>
+          <div className={`py-6 text-center text-xs ${textMuted}`}>
             {t("constDive.clipboardEmpty")}
           </div>
         ) : (

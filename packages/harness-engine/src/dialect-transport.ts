@@ -149,13 +149,28 @@ export function buildDialectRequest(params: DialectRequestParams): DialectHttpRe
       Accept: "text/event-stream",
       ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
       ...(isCodex && params.providerAccountId ? { "chatgpt-account-id": params.providerAccountId } : {}),
-      ...(isCodex ? { originator: "const-harness", "OpenAI-Beta": "responses=experimental" } : {}),
+      ...(isCodex
+        ? {
+            originator: "codex_cli_rs",
+            version: "0.172.0",
+            "x-codex-routing-hint": `model=${params.model}`,
+            "OpenAI-Beta": "responses=experimental",
+          }
+        : {}),
       ...extraHeaders,
     };
 
     const effort = params.thinkingLevel && params.thinkingLevel !== "off"
       ? (params.thinkingLevel === "max" || params.thinkingLevel === "xhigh" ? "high" : params.thinkingLevel)
       : undefined;
+    const isXai = cleanBase.includes("api.x.ai");
+    const lowerModel = params.model.toLowerCase();
+    const xaiDisablesReasoningEffort =
+      isXai &&
+      (lowerModel === "grok-build" ||
+        lowerModel === "grok-build-0.1" ||
+        lowerModel === "grok-4.20-0309-reasoning" ||
+        lowerModel === "grok-4.20-0309-non-reasoning");
 
     const bodyObj: Record<string, any> = {
       model: params.model,
@@ -165,7 +180,9 @@ export function buildDialectRequest(params: DialectRequestParams): DialectHttpRe
       store: false,
       ...(tools.length ? { tools, tool_choice: "auto" } : {}),
       ...(params.hasBrowserOrComputerTools ? { parallel_tool_calls: false } : {}),
-      ...(effort ? { reasoning: { effort, summary: "auto" } } : {}),
+      ...(effort && !xaiDisablesReasoningEffort
+        ? { reasoning: isXai ? { effort } : { effort, summary: "auto" } }
+        : {}),
       ...(!isCodex ? { max_output_tokens: params.maxTokens } : {}),
     };
 
@@ -272,12 +289,15 @@ export function buildDialectRequest(params: DialectRequestParams): DialectHttpRe
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
+      Accept: "application/json",
       "anthropic-version": "2023-06-01",
       "anthropic-beta": betaFlags.join(","),
       ...(isOAuth
         ? {
             Authorization: `Bearer ${params.apiKey}`,
-            "User-Agent": "claude-code/2.1.76",
+            "User-Agent": "claude-cli/2.1.336 (external, cli)",
+            "x-app": "cli",
+            "anthropic-dangerous-direct-browser-access": "true",
           }
         : { "x-api-key": params.apiKey }),
       ...extraHeaders,
@@ -308,7 +328,130 @@ export function buildDialectRequest(params: DialectRequestParams): DialectHttpRe
     return { url, headers, bodyObj };
   }
 
-  // 3. Google Gemini / Cloud Code Assist (Gemini CLI OAuth & AI Studio BYOK)
+  // 3a. Google Gemini Interactions API (Google AI Ultra per-user quota)
+  if (params.dialect === "google-interactions") {
+    const extraSystem = params.messages
+      .filter((m) => m.role === "system")
+      .map((m) => extractTextFromContent(m.content))
+      .filter(Boolean);
+    const fullSystem = [params.systemPrompt, ...extraSystem].filter(Boolean).join("\n\n");
+
+    const toolIdToName = new Map<string, string>();
+    const inputSteps: any[] = [];
+    for (const msg of params.messages) {
+      if (msg.role === "system") continue;
+      if (msg.role === "user") {
+        const items: any[] = [];
+        if (Array.isArray(msg.content)) {
+          for (const part of msg.content) {
+            if (part?.type === "text" && part.text) {
+              items.push({ type: "text", text: part.text });
+            } else if (part?.type === "image_url" && part.image_url?.url) {
+              const parsed = parseDataUrl(part.image_url.url);
+              if (parsed) {
+                items.push({ type: "image", mime_type: parsed.mimeType, data: parsed.data });
+              }
+            }
+          }
+        } else if (typeof msg.content === "string" && msg.content.length > 0) {
+          items.push({ type: "text", text: msg.content });
+        }
+        if (items.length > 0) {
+          inputSteps.push({ type: "user_input", content: items });
+        }
+      } else if (msg.role === "assistant") {
+        const text = extractTextFromContent(msg.content);
+        if (text) {
+          inputSteps.push({ type: "model_output", content: [{ type: "text", text }] });
+        }
+        if (Array.isArray(msg.tool_calls)) {
+          for (const tc of msg.tool_calls) {
+            const name = tc.function?.name || "";
+            if (tc.id) toolIdToName.set(tc.id, name);
+            let argsObj: Record<string, any> = {};
+            try {
+              argsObj = typeof tc.function?.arguments === "string"
+                ? JSON.parse(tc.function.arguments || "{}")
+                : (tc.function?.arguments ?? {});
+            } catch {
+              argsObj = {};
+            }
+            inputSteps.push({
+              type: "function_call",
+              id: tc.id || `call_gi_${Date.now()}`,
+              name,
+              arguments: argsObj && typeof argsObj === "object" ? argsObj : {},
+              signature: "skip_thought_signature_validator",
+            });
+          }
+        }
+      } else if (msg.role === "tool") {
+        const fnName = msg.name || toolIdToName.get(msg.tool_call_id) || "tool";
+        inputSteps.push({
+          type: "function_result",
+          call_id: msg.tool_call_id || "call_unknown",
+          name: fnName,
+          result: extractTextFromContent(msg.content) || String(msg.content ?? ""),
+          is_error: false,
+        });
+      }
+    }
+
+    const lowerModel = params.model.toLowerCase();
+    const rawLevel = (params.thinkingLevel || "").toLowerCase();
+    let resolvedThinkingLevel: string | undefined;
+    if (lowerModel.includes("3.5-flash-lite")) {
+      if (rawLevel === "xhigh" || rawLevel === "max") resolvedThinkingLevel = "high";
+      else if (rawLevel === "minimal" || rawLevel === "low" || rawLevel === "medium" || rawLevel === "high") {
+        resolvedThinkingLevel = rawLevel;
+      } else {
+        resolvedThinkingLevel = "low";
+      }
+    } else if (lowerModel.includes("4-carbon")) {
+      if (rawLevel === "xhigh" || rawLevel === "max") resolvedThinkingLevel = "high";
+      else if (rawLevel === "minimal") resolvedThinkingLevel = "low";
+      else if (rawLevel === "low" || rawLevel === "medium" || rawLevel === "high") {
+        resolvedThinkingLevel = rawLevel;
+      }
+    } else if (rawLevel && rawLevel !== "off") {
+      if (rawLevel === "max") resolvedThinkingLevel = "xhigh";
+      else if (rawLevel === "minimal") resolvedThinkingLevel = "low";
+      else resolvedThinkingLevel = rawLevel;
+    }
+
+    const url = `${cleanBase || "https://generativelanguage.googleapis.com/v1beta"}/interactions:createPerUserQuota`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${params.apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "User-Agent": "const-harness/1.0",
+      ...extraHeaders,
+    };
+    const bodyObj: Record<string, any> = {
+      model: params.model,
+      store: false,
+      stream: true,
+      ...(fullSystem ? { system_instruction: fullSystem } : {}),
+      ...(params.tools.length
+        ? {
+            tools: params.tools.map((t) => ({
+              type: "function",
+              name: t.function.name,
+              description: t.function.description || "",
+              parameters: sanitizeGeminiSchema(t.function.parameters || { type: "object", properties: {} }),
+            })),
+          }
+        : {}),
+      generation_config: {
+        ...(resolvedThinkingLevel ? { thinking_level: resolvedThinkingLevel, thinking_summaries: "auto" } : {}),
+        max_output_tokens: Math.max(1024, Math.min(params.maxTokens, 65_536)),
+      },
+      input: inputSteps,
+    };
+    return { url, headers, bodyObj };
+  }
+
+  // 3b. Google Gemini / Cloud Code Assist (Gemini CLI OAuth & AI Studio BYOK)
   if (params.dialect === "google-gemini-cli" || params.dialect === "google-gemini") {
     const isCodeAssist =
       params.dialect === "google-gemini-cli" || cleanBase.includes("cloudcode-pa.googleapis.com");
@@ -503,6 +646,8 @@ export async function consumeDialectStream(
   let nextToolIdx = 0;
   const responsesCallIndexByItemId = new Map<string, number>();
   const anthropicToolIdxByBlock = new Map<number, number>();
+  const interactionsToolIdxByStep = new Map<number, number>();
+  const interactionsStepKind = new Map<number, "thought" | "text" | "call">();
   let anthropicInputTokens = 0;
   let anthropicCacheRead = 0;
   let anthropicCacheWrite = 0;
@@ -647,6 +792,101 @@ export async function consumeDialectStream(
         });
       } else if (type === "error") {
         throw new Error(json.error?.message || "Anthropic stream error");
+      }
+      return;
+    }
+
+    if (dialect === "google-interactions") {
+      const evType = json.event_type;
+      if (evType === "step.start" && typeof json.index === "number" && json.step) {
+        const step = json.step;
+        if (step.type === "thought") {
+          interactionsStepKind.set(json.index, "thought");
+          for (const part of step.summary ?? []) {
+            if (typeof part?.text === "string" && part.text) {
+              onChunk({ choices: [{ delta: { reasoning_content: part.text } }] });
+            }
+          }
+        } else if (step.type === "model_output") {
+          interactionsStepKind.set(json.index, "text");
+          for (const part of step.content ?? []) {
+            if (typeof part?.text === "string" && part.text) {
+              onChunk({ choices: [{ delta: { content: part.text } }] });
+            }
+          }
+        } else if (step.type === "function_call") {
+          interactionsStepKind.set(json.index, "call");
+          const idx = nextToolIdx++;
+          interactionsToolIdxByStep.set(json.index, idx);
+          const initialArgs =
+            step.arguments && typeof step.arguments === "object" && Object.keys(step.arguments).length > 0
+              ? JSON.stringify(step.arguments)
+              : "";
+          onChunk({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: idx,
+                      id: step.id || `call_gi_${Date.now()}_${idx}`,
+                      function: { name: step.name || "", arguments: initialArgs },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+      } else if (evType === "step.delta" && typeof json.index === "number" && json.delta) {
+        const delta = json.delta;
+        if (delta.type === "thought_summary" && typeof delta.content?.text === "string") {
+          onChunk({ choices: [{ delta: { reasoning_content: delta.content.text } }] });
+        } else if (delta.type === "text" && typeof delta.text === "string") {
+          onChunk({ choices: [{ delta: { content: delta.text } }] });
+        } else if (delta.type === "arguments_delta" && typeof delta.arguments === "string") {
+          const idx = interactionsToolIdxByStep.get(json.index) ?? Math.max(0, nextToolIdx - 1);
+          onChunk({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [{ index: idx, function: { arguments: delta.arguments } }],
+                },
+              },
+            ],
+          });
+        }
+      } else if (evType === "interaction.completed") {
+        const interaction = json.interaction;
+        const u = interaction?.usage;
+        if (interaction?.status === "failed" || (Array.isArray(interaction?.errors) && interaction.errors.length > 0 && interaction?.status !== "completed" && interaction?.status !== "requires_action")) {
+          const errMsg = interaction?.errors?.[0]?.message || "Gemini interaction failed";
+          throw new Error(errMsg);
+        }
+        const mappedFinish =
+          interaction?.status === "requires_action"
+            ? "tool_calls"
+            : interaction?.status === "incomplete"
+              ? "length"
+              : nextToolIdx > 0
+                ? "tool_calls"
+                : "stop";
+        if (u) {
+          onChunk({
+            usage: {
+              prompt_tokens: u.total_input_tokens ?? 0,
+              completion_tokens: u.total_output_tokens ?? 0,
+              total_tokens: u.total_tokens ?? (u.total_input_tokens ?? 0) + (u.total_output_tokens ?? 0),
+              prompt_tokens_details: { cached_tokens: u.total_cached_tokens ?? 0 },
+              completion_tokens_details: { reasoning_tokens: u.total_thought_tokens ?? 0 },
+            },
+            choices: [{ finish_reason: mappedFinish }],
+          });
+        } else {
+          onChunk({ choices: [{ finish_reason: mappedFinish }] });
+        }
+      } else if (evType === "error") {
+        throw new Error(json.error?.message || "Gemini Interactions stream error");
       }
       return;
     }

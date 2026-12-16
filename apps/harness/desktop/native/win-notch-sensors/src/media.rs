@@ -141,12 +141,20 @@ where
             return None;
         }
         let reader = DataReader::CreateDataReader(&stream).ok()?;
-        let loaded = reader.LoadAsync(size as u32).ok()?.get().ok()? as usize;
-        if loaded == 0 {
+        let mut bytes = Vec::with_capacity(size.min(MAX_THUMBNAIL_BYTES));
+        while bytes.len() < size {
+            let remaining = (size - bytes.len()).min(64 * 1024) as u32;
+            let loaded = reader.LoadAsync(remaining).ok()?.get().ok()? as usize;
+            if loaded == 0 {
+                break;
+            }
+            let mut chunk = vec![0u8; loaded];
+            reader.ReadBytes(&mut chunk).ok()?;
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.is_empty() {
             return None;
         }
-        let mut bytes = vec![0u8; loaded];
-        reader.ReadBytes(&mut bytes).ok()?;
 
         let img = image::load_from_memory(&bytes).ok()?;
         let resized = img
@@ -265,7 +273,7 @@ where
             cache.anchor_at = Some(Instant::now());
         }
 
-        if cache.artwork_data_url.is_none() && cache.attempts < 3 {
+        if cache.artwork_data_url.is_none() && cache.attempts < 10 {
             cache.attempts += 1;
             if let Some(p) = &props
                 && let Some(url) = fetch_artwork_data_url(p)

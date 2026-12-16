@@ -518,6 +518,14 @@ export class NotchSensorBridge {
                 isDefault: Boolean(d.is_default),
               }))
             : [],
+          appSessions: Array.isArray(ev.app_sessions)
+            ? ev.app_sessions.map((s: any) => ({
+                pid: Number(s.pid || 0),
+                name: String(s.name || ""),
+                volumePercent: Number(s.volume_percent ?? 0),
+                muted: Boolean(s.muted),
+              }))
+            : [],
           brightnessSupported: Boolean(ev.brightness_supported),
           brightnessPercent:
             typeof ev.brightness_percent === "number"

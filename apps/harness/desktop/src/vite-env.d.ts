@@ -811,11 +811,33 @@ declare global {
         respondApproval: (payload: {
           conversationId: string;
           approvalId: string;
-          decision: "allow_once" | "deny";
+          decision: "allow_once" | "full_access" | "deny";
+          feedback?: string;
         }) => Promise<boolean>;
         focusConversation: (conversationId: string) => Promise<boolean>;
         openOsSettings: (target: "wifi" | "bluetooth") => Promise<boolean>;
         refreshSensors: () => Promise<boolean>;
+        getAiUsage?: (
+          forceRefresh?: boolean,
+        ) => Promise<import("../electron/constdive/types").NotchAiUsageResponse>;
+        getChatBootstrap?: () => Promise<
+          import("../electron/constdive/types").NotchChatBootstrap
+        >;
+        chatSend?: (
+          payload: import("../electron/constdive/types").NotchChatSendPayload,
+        ) => Promise<{
+          success: boolean;
+          conversationId?: string;
+          runId?: string;
+          error?: string;
+        }>;
+        chatAbort?: (conversationId: string) => Promise<boolean>;
+        chatAnswerQuestion?: (
+          toolCallId: string,
+          answer: unknown,
+        ) => Promise<boolean>;
+        chatBrowseProject?: () => Promise<string | null>;
+        onAiUsageUpdated?: (callback: () => void) => () => void;
         onSnapshot: (
           callback: (snapshot: import("../electron/constdive/types").NotchSnapshot) => void,
         ) => () => void;

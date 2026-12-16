@@ -7,13 +7,12 @@ import type { ProviderDialect } from "@const/agent/const";
 
 export type SubscriptionProviderId =
   | "openai-codex"
-  | "anthropic"
   | "google-gemini-cli"
-  | "github-copilot"
-  | "openrouter"
+  | "anthropic"
   | "xai-oauth"
   | "kimi-code"
-  | "gitlab-duo";
+  | "zai"
+  | "openrouter";
 
 export interface SubscriptionModelPreset {
   id: string;
@@ -66,9 +65,11 @@ export interface StoredOAuthCredential {
   orgName?: string;
   planType?: string;
   projectId?: string;
-  /** For GitHub Copilot: long-lived GitHub OAuth token used to mint short-lived Copilot session tokens. */
-  githubToken?: string;
-  /** For GitHub Copilot: dynamic API endpoint returned by copilot_internal/v2/token. */
+  /** Granted OAuth scope string reported by provider. */
+  scope?: string;
+  /** Google auth mode ("ai-studio-key" API key vs legacy custom-client "cloudcode-pa"). */
+  authMode?: "ai-studio-key" | "cloudcode-pa";
+  /** Dynamic or regional API base URL saved at login time (e.g. Kimi global vs China). */
   apiBaseUrl?: string;
   /** Models fetched live from the provider after connecting. */
   discoveredModels?: SubscriptionModelPreset[];
@@ -96,7 +97,14 @@ export interface PublicSubscriptionStatus {
 
 export interface SubscriptionLoginProgress {
   provider: SubscriptionProviderId;
-  status: "starting" | "awaiting_browser" | "awaiting_device_code" | "exchanging" | "connected" | "error" | "cancelled";
+  status:
+    | "starting"
+    | "awaiting_browser"
+    | "awaiting_device_code"
+    | "exchanging"
+    | "connected"
+    | "error"
+    | "cancelled";
   authUrl?: string;
   userCode?: string;
   verificationUri?: string;
@@ -107,45 +115,66 @@ export interface SubscriptionLoginProgress {
 export const SUBSCRIPTION_PROVIDERS: Record<SubscriptionProviderId, SubscriptionProviderMeta> = {
   "openai-codex": {
     id: "openai-codex",
-    name: "OpenAI",
-    shortName: "OpenAI",
-    description: "Sign in with your ChatGPT / OpenAI account.",
+    name: "OpenAI (Codex)",
+    shortName: "Codex",
+    description: "Sign in with your ChatGPT / OpenAI Codex account.",
     protocol: "openai-codex",
     baseUrl: "https://chatgpt.com/backend-api/codex/responses",
     authFlow: "oauth-pkce",
     supportsManualCode: true,
     models: [],
   },
+  "google-gemini-cli": {
+    id: "google-gemini-cli",
+    name: "Gemini",
+    shortName: "Gemini",
+    description: "Connect with a Gemini API key from Google AI Studio (free tier or paid).",
+    protocol: "google-gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    authFlow: "oauth-pkce",
+    supportsManualCode: true,
+    models: [],
+  },
   anthropic: {
     id: "anthropic",
-    name: "Anthropic",
-    shortName: "Anthropic",
-    description: "Sign in with your Claude / Anthropic account.",
+    name: "Claude (Anthropic)",
+    shortName: "Claude",
+    description: "Sign in with your Claude Pro / Max account.",
     protocol: "anthropic-messages",
     baseUrl: "https://api.anthropic.com/v1",
     authFlow: "oauth-pkce",
     supportsManualCode: true,
     models: [],
   },
-  "google-gemini-cli": {
-    id: "google-gemini-cli",
-    name: "Google",
-    shortName: "Google",
-    description: "Sign in with your Google account.",
-    protocol: "google-gemini-cli",
-    baseUrl: "https://cloudcode-pa.googleapis.com",
-    authFlow: "oauth-pkce",
-    supportsManualCode: true,
+  "xai-oauth": {
+    id: "xai-oauth",
+    name: "xAI (SpaceXAI)",
+    shortName: "SpaceXAI",
+    description: "Sign in with your SuperGrok / xAI account.",
+    protocol: "openai-responses",
+    baseUrl: "https://api.x.ai/v1",
+    authFlow: "device-code",
     models: [],
   },
-  "github-copilot": {
-    id: "github-copilot",
-    name: "GitHub Copilot",
-    shortName: "GitHub Copilot",
-    description: "Sign in with your GitHub account.",
-    protocol: "github-copilot",
-    baseUrl: "https://api.githubcopilot.com",
+  "kimi-code": {
+    id: "kimi-code",
+    name: "Kimi",
+    shortName: "Kimi",
+    description: "Sign in with your Kimi Code account.",
+    protocol: "openai-completions",
+    baseUrl: "https://api.kimi.ai/coding/v1",
     authFlow: "device-code",
+    models: [],
+  },
+  zai: {
+    id: "zai",
+    name: "Z.AI (GLM)",
+    shortName: "GLM",
+    description: "Sign in with your Z.AI GLM Coding Plan account or id.secret key.",
+    protocol: "openai-completions",
+    baseUrl: "https://api.z.ai/api/coding/paas/v4",
+    authFlow: "oauth-pkce",
+    supportsManualCode: true,
     models: [],
   },
   openrouter: {
@@ -155,37 +184,6 @@ export const SUBSCRIPTION_PROVIDERS: Record<SubscriptionProviderId, Subscription
     description: "Sign in with your OpenRouter account.",
     protocol: "openai-completions",
     baseUrl: "https://openrouter.ai/api/v1",
-    authFlow: "oauth-pkce",
-    supportsManualCode: true,
-    models: [],
-  },
-  "xai-oauth": {
-    id: "xai-oauth",
-    name: "xAI",
-    shortName: "xAI",
-    description: "Sign in with your xAI account.",
-    protocol: "openai-completions",
-    baseUrl: "https://api.x.ai/v1",
-    authFlow: "device-code",
-    models: [],
-  },
-  "kimi-code": {
-    id: "kimi-code",
-    name: "Kimi",
-    shortName: "Kimi",
-    description: "Sign in with your Kimi account.",
-    protocol: "openai-completions",
-    baseUrl: "https://api.kimi.com/coding/v1",
-    authFlow: "device-code",
-    models: [],
-  },
-  "gitlab-duo": {
-    id: "gitlab-duo",
-    name: "GitLab",
-    shortName: "GitLab",
-    description: "Sign in with your GitLab account.",
-    protocol: "openai-completions",
-    baseUrl: "https://cloud.gitlab.com/ai/v1/proxy/openai/v1",
     authFlow: "oauth-pkce",
     supportsManualCode: true,
     models: [],
@@ -204,12 +202,14 @@ export interface OAuthManagerOptions {
   fetchImpl?: typeof fetch;
 }
 
-// Public OAuth client constants (matching open-source CLI/editor clients in pi / oh-my-pi / opencode)
+// Public OAuth client constants aligned with OMP (`D:\Code\Clone\oh-my-pi`)
 const OPENAI_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const OPENAI_AUTH_URL = "https://auth.openai.com/oauth/authorize";
 const OPENAI_TOKEN_URL = "https://auth.openai.com/oauth/token";
 const OPENAI_CALLBACK_PORT = 1455;
+const OPENAI_FALLBACK_CALLBACK_PORT = 1457;
 const OPENAI_CALLBACK_PATH = "/auth/callback";
+const CODEX_CLIENT_VERSION = "0.172.0";
 
 const ANTHROPIC_CLIENT_ID = Buffer.from(
   "OWQxYzI1MGEtZTYxYi00NGQ5LTg4ZWQtNTk0NGQxOTYyZjVl",
@@ -217,9 +217,16 @@ const ANTHROPIC_CLIENT_ID = Buffer.from(
 ).toString("utf8");
 const ANTHROPIC_AUTH_URL = "https://claude.ai/oauth/authorize";
 const ANTHROPIC_TOKEN_URL = "https://api.anthropic.com/v1/oauth/token";
+const ANTHROPIC_REFRESH_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const ANTHROPIC_BOOTSTRAP_URL = "https://api.anthropic.com/api/claude_cli/bootstrap";
 const ANTHROPIC_CALLBACK_PORT = 54545;
 const ANTHROPIC_CALLBACK_PATH = "/callback";
+const CLAUDE_CODE_VERSION = "2.1.336";
+const CLAUDE_CLI_USER_AGENT = `claude-cli/${CLAUDE_CODE_VERSION} (external, cli)`;
+const CLAUDE_CODE_BOOTSTRAP_UA = `claude-code/${CLAUDE_CODE_VERSION}`;
+const CLAUDE_AXIOS_UA = "axios/1.15.2";
+const ANTHROPIC_REFRESH_SCOPE =
+  "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins";
 
 function getGoogleCliOAuthCredentials(): { clientId: string; clientSecret: string } {
   const clientId = (
@@ -234,17 +241,14 @@ function getGoogleCliOAuthCredentials(): { clientId: string; clientSecret: strin
   ).trim();
   return { clientId, clientSecret };
 }
+const GOOGLE_AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey";
+const GOOGLE_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo?alt=json";
 const GOOGLE_CODE_ASSIST_ENDPOINT = "https://cloudcode-pa.googleapis.com";
 const GOOGLE_CALLBACK_PORT = 8085;
 const GOOGLE_CALLBACK_PATH = "/oauth2callback";
-
-const GITHUB_COPILOT_CLIENT_ID = "Iv1.b507a08c87ecfe98";
-const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
-const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
-const GITHUB_COPILOT_TOKEN_URL = "https://api.github.com/copilot_internal/v2/token";
 
 const OPENROUTER_AUTH_URL = "https://openrouter.ai/auth";
 const OPENROUTER_TOKEN_URL = "https://openrouter.ai/api/v1/auth/keys";
@@ -253,15 +257,101 @@ const OPENROUTER_CALLBACK_PORT = 54549;
 const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_DEVICE_CODE_URL = "https://auth.x.ai/oauth2/device/code";
 const XAI_TOKEN_URL = "https://auth.x.ai/oauth2/token";
+const XAI_OIDC_DISCOVERY_URL = "https://auth.x.ai/.well-known/openid-configuration";
 const XAI_USERINFO_URL = "https://auth.x.ai/oauth2/userinfo";
+const XAI_CLI_BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing";
+
+const XAI_CURATED_MODELS: SubscriptionModelPreset[] = [
+  { id: "grok-4.6", name: "Grok 4.6", contextWindow: "500K", maxOutput: "64K", supportsThinking: true, inputTypes: ["text", "image"] },
+  { id: "grok-4.7", name: "Grok 4.7", contextWindow: "500K", maxOutput: "64K", supportsThinking: true, inputTypes: ["text", "image"] },
+  { id: "grok-4.5", name: "Grok 4.5", contextWindow: "500K", maxOutput: "64K", supportsThinking: true, inputTypes: ["text", "image"] },
+  { id: "grok-build", name: "Grok Build", contextWindow: "512K", maxOutput: "64K", supportsThinking: true, inputTypes: ["text", "image"] },
+  { id: "grok-4.20-0309-reasoning", name: "Grok 4.20 (Reasoning)", contextWindow: "1M", maxOutput: "64K", supportsThinking: true, inputTypes: ["text", "image"] },
+  { id: "grok-composer-2.5-fast", name: "Grok Composer 2.5 Fast", contextWindow: "200K", maxOutput: "64K", supportsThinking: true, thinkingLevels: ["minimal", "low", "medium", "high", "xhigh"], inputTypes: ["text"] },
+];
 
 const KIMI_OAUTH_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098";
-const KIMI_AUTH_BASE = (process.env.KIMI_CODE_OAUTH_HOST || process.env.KIMI_OAUTH_HOST || "https://auth.kimi.com").replace(/\/+$/, "");
+const KIMI_CLI_VERSION = "1.3.0";
 
-const GITLAB_CLIENT_ID = (process.env.GITLAB_CLIENT_ID || "da4edff2e6ebd2bc3208611e2768bc1c1dd7be791dc5ff26ca34ca9ee44f7d4b").trim();
-const GITLAB_AUTH_URL = "https://gitlab.com/oauth/authorize";
-const GITLAB_TOKEN_URL = "https://gitlab.com/oauth/token";
-const GITLAB_CALLBACK_PORT = 8080;
+function resolveKimiEndpoints(): { authBase: string; apiBase: string } {
+  const envAuth = (
+    process.env.KIMI_GLOBAL_OAUTH_HOST ||
+    process.env.KIMI_GLOBAL_AUTH_HOST ||
+    process.env.KIMI_CODE_OAUTH_HOST ||
+    process.env.KIMI_OAUTH_HOST ||
+    "https://auth.kimi.ai"
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const envApi = process.env.KIMI_CODE_BASE_URL?.trim().replace(/\/+$/, "");
+  const inferredApi = envAuth.includes("kimi.com")
+    ? "https://api.kimi.com/coding/v1"
+    : "https://api.kimi.ai/coding/v1";
+  return {
+    authBase: envAuth || "https://auth.kimi.ai",
+    apiBase: envApi || inferredApi,
+  };
+}
+
+let cachedKimiDeviceId: string | null = null;
+function sanitizeHeaderAscii(value: string, fallback: string): string {
+  const cleaned = value.replace(/[^\x20-\x7E]/g, "").trim();
+  return cleaned || fallback;
+}
+
+function resolveKimiDeviceId(harnessHomeDir?: string): string {
+  if (cachedKimiDeviceId) return cachedKimiDeviceId;
+  const dir = harnessHomeDir || path.join(os.homedir(), ".const", "harness");
+  const file = path.join(dir, "kimi-device-id");
+  try {
+    const existing = fs.readFileSync(file, "utf8").trim();
+    if (existing) {
+      cachedKimiDeviceId = existing;
+      return existing;
+    }
+  } catch {}
+  const generated = crypto.randomUUID().replace(/-/g, "");
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${generated}\n`, { encoding: "utf8", mode: 0o600 });
+  } catch {}
+  cachedKimiDeviceId = generated;
+  return generated;
+}
+
+/** Lazily resolved Kimi CLI fingerprint headers matching OMP `packages/ai/src/registry/oauth/kimi.ts`. */
+export function getKimiCommonHeaders(harnessHomeDir?: string): Record<string, string> {
+  const plat = os.platform();
+  const platformLabel =
+    plat === "darwin" ? "macOS" : plat === "win32" ? "Windows" : plat === "linux" ? "Linux" : plat;
+  return {
+    "User-Agent": `KimiCLI/${KIMI_CLI_VERSION}`,
+    "X-Msh-Platform": "kimi_cli",
+    "X-Msh-Version": KIMI_CLI_VERSION,
+    "X-Msh-Device-Name": sanitizeHeaderAscii(os.hostname(), "unknown"),
+    "X-Msh-Device-Model": sanitizeHeaderAscii(
+      [platformLabel, os.release(), os.arch()].filter(Boolean).join(" "),
+      "unknown",
+    ),
+    "X-Msh-Os-Version": sanitizeHeaderAscii(os.version(), "unknown"),
+    "X-Msh-Device-Id": sanitizeHeaderAscii(resolveKimiDeviceId(harnessHomeDir), "unknown"),
+  };
+}
+
+const ZAI_CLIENT_ID = (process.env.ZAI_OAUTH_CLIENT_ID || "client_P8X5CMWmlaRO9gyO-KSqtg").trim();
+const ZAI_AUTHORIZE_URL = (process.env.ZAI_OAUTH_AUTHORIZE_URL || "https://chat.z.ai/api/oauth/authorize").trim();
+const ZAI_REDIRECT_URI = (process.env.ZAI_OAUTH_REDIRECT_URI || "zcode://zai-auth/callback").trim();
+const ZAI_TOKEN_URL = (process.env.ZAI_OAUTH_TOKEN_URL || "https://zcode.z.ai/api/v1/oauth/token").trim();
+const ZAI_BIZ_BASE = (process.env.ZAI_BIZ_BASE || "https://api.z.ai").replace(/\/+$/, "");
+const ZAI_BUSINESS_LOGIN_URL = (
+  process.env.ZAI_BUSINESS_LOGIN_URL || `${ZAI_BIZ_BASE}/api/auth/z/login`
+).trim();
+const ZAI_KEY_NAME = "const-harness";
+const ZAI_CURATED_MODELS: SubscriptionModelPreset[] = [
+  { id: "glm-5.3", name: "GLM-5.3", contextWindow: "1M", maxOutput: "128K", supportsThinking: true, thinkingLevels: ["low", "medium", "high"], inputTypes: ["text"] },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: "1M", maxOutput: "128K", supportsThinking: true, thinkingLevels: ["minimal", "low", "medium", "high"], inputTypes: ["text", "image"] },
+  { id: "glm-5.2", name: "GLM-5.2", contextWindow: "200K", maxOutput: "128K", supportsThinking: true, thinkingLevels: ["high", "max"], inputTypes: ["text"] },
+];
 
 function generatePkce(): { verifier: string; challenge: string; state: string } {
   const verifier = crypto.randomBytes(32).toString("base64url");
@@ -329,7 +419,7 @@ function callbackSuccessHtml(providerName: string): string {
 function parseAuthorizationCodeInput(raw: string): { code?: string; state?: string } {
   const trimmed = raw.trim();
   if (!trimmed) return {};
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
     try {
       const url = new URL(trimmed);
       return {
@@ -355,8 +445,8 @@ interface PendingLogin {
 
 /**
  * Manages OAuth subscription logins, encrypted token persistence (Electron safeStorage),
- * and automatic background token refresh for OpenAI Codex, Claude Pro/Max,
- * Google Gemini CLI (Cloud Code Assist), and GitHub Copilot.
+ * automatic background token refresh, and usage/quota telemetry across Const Harness's
+ * 7 supported subscription providers (aligned with `D:\Code\Clone\oh-my-pi`).
  */
 export class OAuthSubscriptionManager {
   private readonly storePath: string;
@@ -369,6 +459,7 @@ export class OAuthSubscriptionManager {
   private refreshLocks = new Map<SubscriptionProviderId, Promise<StoredOAuthCredential>>();
   private modelFetchLocks = new Map<SubscriptionProviderId, Promise<SubscriptionModelPreset[]>>();
   private quotaFetchLocks = new Map<SubscriptionProviderId, Promise<ProviderQuotaSnapshot | null>>();
+  private xaiTokenEndpointCache: string | null = null;
 
   constructor(options: OAuthManagerOptions = {}) {
     this.storePath =
@@ -391,7 +482,6 @@ export class OAuthSubscriptionManager {
         try {
           text = this.cipher.decrypt(rawBuf);
         } catch {
-          // Allow seamless recovery if cipher unavailable on dev machines
           text = rawBuf.toString("utf8");
         }
       } else {
@@ -399,7 +489,14 @@ export class OAuthSubscriptionManager {
       }
       const parsed = JSON.parse(text);
       if (parsed && typeof parsed === "object") {
-        this.cache = parsed;
+        const clean: Partial<Record<SubscriptionProviderId, StoredOAuthCredential>> = {};
+        for (const id of Object.keys(SUBSCRIPTION_PROVIDERS) as SubscriptionProviderId[]) {
+          const entry = (parsed as Record<string, any>)[id];
+          if (entry && typeof entry === "object" && typeof entry.accessToken === "string") {
+            clean[id] = { ...entry, provider: id };
+          }
+        }
+        this.cache = clean;
       }
     } catch {
       this.cache = {};
@@ -484,9 +581,6 @@ export class OAuthSubscriptionManager {
     return true;
   }
 
-  /**
-   * Returns a valid, auto-refreshed credential ready for inference.
-   */
   public async getValidCredential(provider: SubscriptionProviderId): Promise<StoredOAuthCredential | null> {
     this.ensureLoaded();
     const cred = this.cache[provider];
@@ -496,7 +590,7 @@ export class OAuthSubscriptionManager {
     const needsRefresh = Date.now() >= cred.expiresAt - 180_000;
     if (!needsRefresh) return cred;
 
-    if (!cred.refreshToken && !cred.githubToken) {
+    if (!cred.refreshToken) {
       return cred;
     }
 
@@ -526,7 +620,11 @@ export class OAuthSubscriptionManager {
     const abort = new AbortController();
     const pending: PendingLogin = { provider, abort };
     this.activeLogins.set(provider, pending);
-    onProgress?.({ provider, status: "starting", message: `Starting ${SUBSCRIPTION_PROVIDERS[provider].name} sign-in...` });
+    onProgress?.({
+      provider,
+      status: "starting",
+      message: `Starting ${SUBSCRIPTION_PROVIDERS[provider].name} sign-in...`,
+    });
 
     try {
       let cred: StoredOAuthCredential;
@@ -536,16 +634,14 @@ export class OAuthSubscriptionManager {
         cred = await this.loginAnthropic(pending, onProgress);
       } else if (provider === "google-gemini-cli") {
         cred = await this.loginGoogleGeminiCli(pending, onProgress);
-      } else if (provider === "github-copilot") {
-        cred = await this.loginGitHubCopilot(pending, onProgress);
-      } else if (provider === "openrouter") {
-        cred = await this.loginOpenRouter(pending, onProgress);
       } else if (provider === "xai-oauth") {
         cred = await this.loginXaiOAuth(pending, onProgress);
       } else if (provider === "kimi-code") {
         cred = await this.loginKimiCode(pending, onProgress);
-      } else if (provider === "gitlab-duo") {
-        cred = await this.loginGitLabDuo(pending, onProgress);
+      } else if (provider === "zai") {
+        cred = await this.loginZai(pending, onProgress);
+      } else if (provider === "openrouter") {
+        cred = await this.loginOpenRouter(pending, onProgress);
       } else {
         throw new Error(`Unsupported subscription provider: ${provider}`);
       }
@@ -581,16 +677,24 @@ export class OAuthSubscriptionManager {
     pending: PendingLogin;
     host: string;
     port: number;
+    fallbackPort?: number;
+    allowRandomFallback?: boolean;
+    useLocalhostHostname?: boolean;
     callbackPath: string;
     expectedState: string;
     providerDisplayName: string;
     strictPort?: boolean;
     skipStateCheck?: boolean;
-  }): Promise<{ code: string; redirectUri: string }> {
+    directApiKeyPrefix?: string;
+    onListening?: (redirectUri: string) => void;
+  }): Promise<{ code: string; redirectUri: string; directApiKey?: string }> {
     return new Promise((resolve, reject) => {
       let settled = false;
       let server: http.Server | null = null;
+      let ipv6Server: http.Server | null = null;
       let timeout: ReturnType<typeof setTimeout> | null = null;
+      let triedFallback = false;
+      let triedRandom = false;
 
       const finish = (fn: () => void) => {
         if (settled) return;
@@ -603,17 +707,31 @@ export class OAuthSubscriptionManager {
             server.close();
           } catch {}
         }
+        if (ipv6Server) {
+          try {
+            ipv6Server.close();
+          } catch {}
+        }
         fn();
       };
 
       const onAbort = () => finish(() => reject(new Error("Sign-in cancelled.")));
       opts.pending.abort.signal.addEventListener("abort", onAbort, { once: true });
 
-      const redirectHost = opts.host === "127.0.0.1" && opts.provider === "openai-codex" ? "localhost" : opts.host;
-      let activeRedirectUri = `http://${redirectHost}:${opts.port}${opts.callbackPath}`;
+      const redirectHost =
+        opts.useLocalhostHostname ?? (opts.host === "127.0.0.1" && opts.provider === "openai-codex")
+          ? "localhost"
+          : opts.host;
+      let activePort = opts.port;
+      let activeRedirectUri = `http://${redirectHost}:${activePort}${opts.callbackPath}`;
 
       opts.pending.submitManualCode = (rawInput: string) => {
-        const parsed = parseAuthorizationCodeInput(rawInput);
+        const trimmed = rawInput.trim();
+        if (opts.directApiKeyPrefix && trimmed.toLowerCase().startsWith(opts.directApiKeyPrefix.toLowerCase())) {
+          finish(() => resolve({ code: "", redirectUri: activeRedirectUri, directApiKey: trimmed }));
+          return;
+        }
+        const parsed = parseAuthorizationCodeInput(trimmed);
         if (!parsed.code) return;
         if (!opts.skipStateCheck && parsed.state && parsed.state !== opts.expectedState) {
           finish(() => reject(new Error("OAuth state mismatch in pasted redirect URL.")));
@@ -626,9 +744,9 @@ export class OAuthSubscriptionManager {
         finish(() => reject(new Error("OAuth sign-in timed out after 5 minutes.")));
       }, 5 * 60 * 1000);
 
-      server = http.createServer((req, res) => {
+      const handleRequest: http.RequestListener = (req, res) => {
         try {
-          const reqUrl = new URL(req.url || "/", `http://${opts.host}:${opts.port}`);
+          const reqUrl = new URL(req.url || "/", `http://${opts.host}:${activePort}`);
           if (reqUrl.pathname !== opts.callbackPath) {
             res.writeHead(404);
             res.end("Not found");
@@ -663,27 +781,71 @@ export class OAuthSubscriptionManager {
           res.end("Internal callback error");
           finish(() => reject(err));
         }
-      });
+      };
 
-      server.on("error", (err: any) => {
-        if (opts.strictPort) {
-          finish(() =>
-            reject(
-              new Error(
-                `OAuth callback port ${opts.port} is already in use (${err.code || err.message}). Close any other app using port ${opts.port} and retry.`,
+      const startListen = (portToTry: number) => {
+        activePort = portToTry;
+        server = http.createServer(handleRequest);
+        server.on("error", (err: any) => {
+          if (err?.code === "EADDRINUSE" && opts.fallbackPort && !triedFallback) {
+            triedFallback = true;
+            try {
+              server?.close();
+            } catch {}
+            startListen(opts.fallbackPort);
+            return;
+          }
+          if (err?.code === "EADDRINUSE" && opts.allowRandomFallback && !triedRandom && portToTry !== 0) {
+            triedRandom = true;
+            try {
+              server?.close();
+            } catch {}
+            startListen(0);
+            return;
+          }
+          if (opts.strictPort) {
+            finish(() =>
+              reject(
+                new Error(
+                  `OAuth callback port ${portToTry} is already in use (${err.code || err.message}). Close any other app using that port and retry.`,
+                ),
               ),
-            ),
-          );
-        }
-        // Non-strict providers still allow manual code paste if loopback port is busy.
-      });
+            );
+          } else {
+            opts.onListening?.(activeRedirectUri);
+          }
+        });
 
-      server.listen(opts.port, opts.host, () => {
-        const addr = server?.address();
-        if (addr && typeof addr === "object") {
-          activeRedirectUri = `http://${redirectHost}:${addr.port}${opts.callbackPath}`;
-        }
-      });
+        server.listen(portToTry, opts.host, () => {
+          const addr = server?.address();
+          if (addr && typeof addr === "object") {
+            activePort = addr.port;
+            activeRedirectUri = `http://${redirectHost}:${addr.port}${opts.callbackPath}`;
+          }
+          if (redirectHost === "localhost" && activePort > 0) {
+            let emitted = false;
+            const notifyOnce = () => {
+              if (emitted) return;
+              emitted = true;
+              opts.onListening?.(activeRedirectUri);
+            };
+            const v6 = http.createServer(handleRequest);
+            ipv6Server = v6;
+            v6.once("error", () => {
+              try {
+                v6.close();
+              } catch {}
+              if (ipv6Server === v6) ipv6Server = null;
+              notifyOnce();
+            });
+            v6.listen(activePort, "::1", notifyOnce);
+          } else {
+            opts.onListening?.(activeRedirectUri);
+          }
+        });
+      };
+
+      startListen(opts.port);
     });
   }
 
@@ -692,7 +854,31 @@ export class OAuthSubscriptionManager {
     onProgress?: (progress: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
     const pkce = generatePkce();
-    const redirectUri = `http://localhost:${OPENAI_CALLBACK_PORT}${OPENAI_CALLBACK_PATH}`;
+    let resolveBoundUri: ((uri: string) => void) | null = null;
+    const boundUriPromise = new Promise<string>((resolve) => {
+      resolveBoundUri = resolve;
+    });
+
+    const codePromise = this.waitForLoopbackOrManualCode({
+      provider: "openai-codex",
+      pending,
+      host: "127.0.0.1",
+      port: OPENAI_CALLBACK_PORT,
+      fallbackPort: OPENAI_FALLBACK_CALLBACK_PORT,
+      useLocalhostHostname: true,
+      callbackPath: OPENAI_CALLBACK_PATH,
+      expectedState: pkce.state,
+      providerDisplayName: "OpenAI Codex",
+      strictPort: true,
+      onListening: (uri) => resolveBoundUri?.(uri),
+    });
+
+    // Wait for server bind (1455 or fallback 1457) or error if both are in use
+    const redirectUri = await Promise.race([
+      boundUriPromise,
+      codePromise.then((r) => r.redirectUri),
+    ]);
+
     const params = new URLSearchParams({
       response_type: "code",
       client_id: OPENAI_CLIENT_ID,
@@ -703,20 +889,9 @@ export class OAuthSubscriptionManager {
       id_token_add_organizations: "true",
       codex_cli_simplified_flow: "true",
       state: pkce.state,
-      originator: "const-harness",
+      originator: "codex_cli_rs",
     });
     const authUrl = `${OPENAI_AUTH_URL}?${params.toString()}`;
-
-    const codePromise = this.waitForLoopbackOrManualCode({
-      provider: "openai-codex",
-      pending,
-      host: "127.0.0.1",
-      port: OPENAI_CALLBACK_PORT,
-      callbackPath: OPENAI_CALLBACK_PATH,
-      expectedState: pkce.state,
-      providerDisplayName: "OpenAI",
-      strictPort: true,
-    });
 
     onProgress?.({
       provider: "openai-codex",
@@ -726,7 +901,7 @@ export class OAuthSubscriptionManager {
     });
     await this.openExternalUrl?.(authUrl);
 
-    const { code } = await codePromise;
+    const { code, redirectUri: finalRedirectUri } = await codePromise;
     onProgress?.({ provider: "openai-codex", status: "exchanging", message: "Exchanging authorization code..." });
 
     const tokenRes = await this.fetchImpl(OPENAI_TOKEN_URL, {
@@ -735,7 +910,7 @@ export class OAuthSubscriptionManager {
       body: new URLSearchParams({
         grant_type: "authorization_code",
         code,
-        redirect_uri: redirectUri,
+        redirect_uri: finalRedirectUri,
         client_id: OPENAI_CLIENT_ID,
         code_verifier: pkce.verifier,
       }).toString(),
@@ -766,7 +941,29 @@ export class OAuthSubscriptionManager {
     onProgress?: (progress: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
     const pkce = generatePkce();
-    const redirectUri = `http://localhost:${ANTHROPIC_CALLBACK_PORT}${ANTHROPIC_CALLBACK_PATH}`;
+    let resolveBoundUri: ((uri: string) => void) | null = null;
+    const boundUriPromise = new Promise<string>((resolve) => {
+      resolveBoundUri = resolve;
+    });
+
+    const codePromise = this.waitForLoopbackOrManualCode({
+      provider: "anthropic",
+      pending,
+      host: "127.0.0.1",
+      port: ANTHROPIC_CALLBACK_PORT,
+      allowRandomFallback: true,
+      useLocalhostHostname: true,
+      callbackPath: ANTHROPIC_CALLBACK_PATH,
+      expectedState: pkce.state,
+      providerDisplayName: "Anthropic Claude",
+      onListening: (uri) => resolveBoundUri?.(uri),
+    });
+
+    const redirectUri = await Promise.race([
+      boundUriPromise,
+      codePromise.then((r) => r.redirectUri),
+    ]);
+
     const params = new URLSearchParams({
       code: "true",
       client_id: ANTHROPIC_CLIENT_ID,
@@ -779,16 +976,6 @@ export class OAuthSubscriptionManager {
     });
     const authUrl = `${ANTHROPIC_AUTH_URL}?${params.toString()}`;
 
-    const codePromise = this.waitForLoopbackOrManualCode({
-      provider: "anthropic",
-      pending,
-      host: "127.0.0.1",
-      port: ANTHROPIC_CALLBACK_PORT,
-      callbackPath: ANTHROPIC_CALLBACK_PATH,
-      expectedState: pkce.state,
-      providerDisplayName: "Anthropic Claude",
-    });
-
     onProgress?.({
       provider: "anthropic",
       status: "awaiting_browser",
@@ -797,18 +984,22 @@ export class OAuthSubscriptionManager {
     });
     await this.openExternalUrl?.(authUrl);
 
-    const { code } = await codePromise;
+    const { code, redirectUri: finalRedirectUri } = await codePromise;
     onProgress?.({ provider: "anthropic", status: "exchanging", message: "Exchanging Claude OAuth code..." });
 
     const tokenRes = await this.fetchImpl(ANTHROPIC_TOKEN_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/plain, */*",
+        "User-Agent": CLAUDE_AXIOS_UA,
+      },
       body: JSON.stringify({
         grant_type: "authorization_code",
         client_id: ANTHROPIC_CLIENT_ID,
         code,
         state: pkce.state,
-        redirect_uri: redirectUri,
+        redirect_uri: finalRedirectUri,
         code_verifier: pkce.verifier,
       }),
       signal: pending.abort.signal,
@@ -826,14 +1017,15 @@ export class OAuthSubscriptionManager {
     if (!email || !orgName) {
       try {
         const bootRes = await this.fetchImpl(
-          `${ANTHROPIC_BOOTSTRAP_URL}?entrypoint=cli&model=claude-sonnet-4-6`,
+          `${ANTHROPIC_BOOTSTRAP_URL}?entrypoint=cli&model=claude-opus-4-8`,
           {
             method: "GET",
             headers: {
-              Accept: "application/json",
+              Accept: "application/json, text/plain, */*",
               Authorization: `Bearer ${tokens.access_token}`,
+              "Content-Type": "application/json",
               "anthropic-beta": "oauth-2025-04-20",
-              "User-Agent": "claude-code/2.1.76",
+              "User-Agent": CLAUDE_CODE_BOOTSTRAP_UA,
             },
             signal: AbortSignal.timeout(15_000),
           },
@@ -845,9 +1037,7 @@ export class OAuthSubscriptionManager {
           orgId = orgId ?? boot.oauth_account?.organization_uuid;
           orgName = orgName ?? boot.oauth_account?.organization_name;
         }
-      } catch {
-        // Non-fatal; token still valid for inference.
-      }
+      } catch {}
     }
 
     const now = Date.now();
@@ -926,16 +1116,37 @@ export class OAuthSubscriptionManager {
     pending: PendingLogin,
     onProgress?: (progress: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
-    const pkce = generatePkce();
-    const { clientId: googleClientId, clientSecret: googleClientSecret } = getGoogleCliOAuthCredentials();
-    if (!googleClientId || !googleClientSecret) {
-      throw new Error(
-        "Google Gemini CLI OAuth requires CONST_GOOGLE_GEMINI_CLI_CLIENT_ID and CONST_GOOGLE_GEMINI_CLI_CLIENT_SECRET environment variables (or configure a Google AI Studio API key under Provider & Custom API Keys).",
-      );
+    const customCreds = getGoogleCliOAuthCredentials();
+    const useCustomCloudCode = Boolean(customCreds.clientId && customCreds.clientSecret);
+    if (!useCustomCloudCode) {
+      return this.loginGoogleAiStudioKey(pending, onProgress);
     }
-    const redirectUri = `http://127.0.0.1:${GOOGLE_CALLBACK_PORT}${GOOGLE_CALLBACK_PATH}`;
+
+    const pkce = generatePkce();
+    let resolveBoundUri: ((uri: string) => void) | null = null;
+    const boundUriPromise = new Promise<string>((resolve) => {
+      resolveBoundUri = resolve;
+    });
+
+    const codePromise = this.waitForLoopbackOrManualCode({
+      provider: "google-gemini-cli",
+      pending,
+      host: "127.0.0.1",
+      port: GOOGLE_CALLBACK_PORT,
+      allowRandomFallback: true,
+      callbackPath: GOOGLE_CALLBACK_PATH,
+      expectedState: pkce.state,
+      providerDisplayName: "Google Gemini",
+      onListening: (uri) => resolveBoundUri?.(uri),
+    });
+
+    const redirectUri = await Promise.race([
+      boundUriPromise,
+      codePromise.then((r) => r.redirectUri),
+    ]);
+
     const params = new URLSearchParams({
-      client_id: googleClientId,
+      client_id: customCreds.clientId,
       redirect_uri: redirectUri,
       response_type: "code",
       scope: "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
@@ -947,16 +1158,6 @@ export class OAuthSubscriptionManager {
     });
     const authUrl = `${GOOGLE_AUTH_URL}?${params.toString()}`;
 
-    const codePromise = this.waitForLoopbackOrManualCode({
-      provider: "google-gemini-cli",
-      pending,
-      host: "127.0.0.1",
-      port: GOOGLE_CALLBACK_PORT,
-      callbackPath: GOOGLE_CALLBACK_PATH,
-      expectedState: pkce.state,
-      providerDisplayName: "Google Gemini",
-    });
-
     onProgress?.({
       provider: "google-gemini-cli",
       status: "awaiting_browser",
@@ -965,18 +1166,22 @@ export class OAuthSubscriptionManager {
     });
     await this.openExternalUrl?.(authUrl);
 
-    const { code } = await codePromise;
-    onProgress?.({ provider: "google-gemini-cli", status: "exchanging", message: "Exchanging Google OAuth code & provisioning Gemini project..." });
+    const { code, redirectUri: finalRedirectUri } = await codePromise;
+    onProgress?.({
+      provider: "google-gemini-cli",
+      status: "exchanging",
+      message: "Exchanging Google OAuth code & provisioning Gemini project...",
+    });
 
     const tokenRes = await this.fetchImpl(GOOGLE_TOKEN_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({
         grant_type: "authorization_code",
         code,
-        redirect_uri: redirectUri,
-        client_id: googleClientId,
-        client_secret: googleClientSecret,
+        redirect_uri: finalRedirectUri,
+        client_id: customCreds.clientId,
+        client_secret: customCreds.clientSecret,
         code_verifier: pkce.verifier,
       }).toString(),
       signal: pending.abort.signal,
@@ -999,13 +1204,16 @@ export class OAuthSubscriptionManager {
       }
     } catch {}
 
-    const projectId = await this.discoverGoogleCodeAssistProject(tokens.access_token, pending.abort.signal).catch(
-      () => undefined,
-    );
+    const projectId = await this.discoverGoogleCodeAssistProject(
+      tokens.access_token,
+      pending.abort.signal,
+    ).catch(() => undefined);
 
     const now = Date.now();
     return {
       provider: "google-gemini-cli",
+      authMode: "cloudcode-pa",
+      apiBaseUrl: GOOGLE_CODE_ASSIST_ENDPOINT,
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       expiresAt: now + (Number(tokens.expires_in) || 3600) * 1000 - 300_000,
@@ -1016,191 +1224,137 @@ export class OAuthSubscriptionManager {
     };
   }
 
-  private async mintGitHubCopilotSessionToken(
-    githubToken: string,
-    signal?: AbortSignal,
-  ): Promise<{ token: string; expiresAt: number; apiBaseUrl: string }> {
-    const res = await this.fetchImpl(GITHUB_COPILOT_TOKEN_URL, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${githubToken}`,
-        Accept: "application/json",
-        "Editor-Version": "vscode/1.100.0",
-        "Editor-Plugin-Version": "copilot-chat/0.26.7",
-        "User-Agent": "GitHubCopilotChat/0.26.7",
-      },
-      signal,
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(`GitHub Copilot token exchange failed (${res.status}): ${txt.slice(0, 300)}`);
-    }
-    const data: any = await res.json();
-    const expiresAt = typeof data.expires_at === "number" ? data.expires_at * 1000 : Date.now() + 25 * 60 * 1000;
-    const apiBaseUrl =
-      typeof data.endpoints?.api === "string" && data.endpoints.api
-        ? data.endpoints.api
-        : "https://api.githubcopilot.com";
-    return { token: data.token, expiresAt, apiBaseUrl };
+  private parseGoogleAiStudioModels(data: any): SubscriptionModelPreset[] {
+    const rawList: any[] = Array.isArray(data?.models) ? data.models : [];
+    const filtered = rawList
+      .filter((m) => {
+        const name = String(m?.name || "");
+        const methods: string[] = Array.isArray(m?.supportedGenerationMethods)
+          ? m.supportedGenerationMethods
+          : [];
+        if (!methods.includes("generateContent")) return false;
+        if (/embedding|aqa|imagen|veo|tts|robotics|lyria/i.test(name)) return false;
+        return /gemini/i.test(name);
+      })
+      .map((m) => {
+        const id = String(m.name || "").replace(/^models\//, "").trim();
+        const supportsThinking = Boolean(m.thinking) || /2\.5|3\.|4\.|thinking/i.test(id);
+        return {
+          id,
+          name: String(m.displayName || id).trim(),
+          contextWindow: this.formatTokenCount(Number(m.inputTokenLimit ?? 1_048_576)),
+          maxOutput: this.formatTokenCount(Number(m.outputTokenLimit ?? 65_536)),
+          supportsThinking,
+          ...(supportsThinking ? { thinkingLevels: ["low", "medium", "high"] } : {}),
+          inputTypes: ["text", "image"],
+        };
+      });
+    const scoreModel = (id: string): number => {
+      if (id.includes("gemini-4")) return 400;
+      if (id.includes("gemini-3")) return 300;
+      if (id.includes("gemini-2.5")) return 250;
+      if (id.includes("gemini-2.0")) return 200;
+      return 100;
+    };
+    return filtered.sort((a, b) => scoreModel(b.id) - scoreModel(a.id));
   }
 
-  private async loginGitHubCopilot(
+  private async loginGoogleAiStudioKey(
     pending: PendingLogin,
     onProgress?: (progress: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
-    const startRes = await this.fetchImpl(GITHUB_DEVICE_CODE_URL, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        client_id: GITHUB_COPILOT_CLIENT_ID,
-        scope: "read:user",
-      }),
-      signal: pending.abort.signal,
+    const authUrl = GOOGLE_AI_STUDIO_KEY_URL;
+    const inputPromise = new Promise<string>((resolve, reject) => {
+      let settled = false;
+      let timeout: ReturnType<typeof setTimeout> | null = null;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        if (timeout) clearTimeout(timeout);
+        pending.submitManualCode = undefined;
+        pending.abort.signal.removeEventListener("abort", onAbort);
+        fn();
+      };
+      const onAbort = () => finish(() => reject(new Error("Sign-in cancelled.")));
+      pending.abort.signal.addEventListener("abort", onAbort, { once: true });
+
+      timeout = setTimeout(() => {
+        finish(() => reject(new Error("Gemini setup timed out after 10 minutes.")));
+      }, 10 * 60 * 1000);
+
+      pending.submitManualCode = (rawInput: string) => {
+        const trimmed = rawInput.trim();
+        if (!trimmed || /\s/.test(trimmed)) return;
+        finish(() => resolve(trimmed));
+      };
     });
-    if (!startRes.ok) {
-      throw new Error(`GitHub device code request failed (${startRes.status})`);
-    }
-    const device: any = await startRes.json();
-    const userCode = String(device.user_code || "");
-    const verificationUri = String(device.verification_uri || "https://github.com/login/device");
-    const deviceCode = String(device.device_code || "");
-    let intervalMs = Math.max(5000, (Number(device.interval) || 5) * 1000);
-    const deadline = Date.now() + (Number(device.expires_in) || 900) * 1000;
 
     onProgress?.({
-      provider: "github-copilot",
-      status: "awaiting_device_code",
-      authUrl: verificationUri,
-      verificationUri,
-      userCode,
-      message: `Enter code ${userCode} at ${verificationUri}`,
+      provider: "google-gemini-cli",
+      status: "awaiting_browser",
+      authUrl,
+      message: "Create or copy your Gemini API key from Google AI Studio and paste it below.",
     });
-    await this.openExternalUrl?.(verificationUri);
+    await this.openExternalUrl?.(authUrl);
 
-    let githubToken = "";
-    while (Date.now() < deadline) {
-      if (pending.abort.signal.aborted) throw new Error("Sign-in cancelled.");
-      await new Promise((r) => setTimeout(r, intervalMs));
-      if (pending.abort.signal.aborted) throw new Error("Sign-in cancelled.");
+    const apiKey = await inputPromise;
+    onProgress?.({
+      provider: "google-gemini-cli",
+      status: "exchanging",
+      message: "Validating Gemini API key with Google AI Studio...",
+    });
 
-      const pollRes = await this.fetchImpl(GITHUB_ACCESS_TOKEN_URL, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          client_id: GITHUB_COPILOT_CLIENT_ID,
-          device_code: deviceCode,
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        }),
-        signal: pending.abort.signal,
-      });
-      const data: any = await pollRes.json().catch(() => ({}));
-      if (data.access_token) {
-        githubToken = data.access_token;
-        break;
-      }
-      if (data.error === "slow_down") {
-        intervalMs += 5000;
-      } else if (data.error === "authorization_pending") {
-        continue;
-      } else {
-        throw new Error(`GitHub authorization failed: ${data.error_description || data.error || "unknown"}`);
-      }
+    const base = GOOGLE_GEMINI_BASE_URL;
+    const res = await this.fetchImpl(`${base}/models?pageSize=100`, {
+      method: "GET",
+      headers: {
+        "x-goog-api-key": apiKey,
+        Accept: "application/json",
+      },
+      signal: pending.abort.signal,
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(`Google AI Studio rejected this API key (${res.status}): ${txt.slice(0, 220)}`);
     }
-    if (!githubToken) throw new Error("GitHub Copilot device code timed out.");
-
-    onProgress?.({ provider: "github-copilot", status: "exchanging", message: "Activating GitHub Copilot session..." });
-    const minted = await this.mintGitHubCopilotSessionToken(githubToken, pending.abort.signal);
-
-    let email: string | undefined;
-    try {
-      const userRes = await this.fetchImpl("https://api.github.com/user", {
-        headers: { Authorization: `Bearer ${githubToken}`, "User-Agent": "const-harness" },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (userRes.ok) {
-        const u: any = await userRes.json();
-        email = u.login || u.email;
-      }
-    } catch {}
-
+    const payload: any = await res.json().catch(() => ({}));
+    const discoveredModels = this.parseGoogleAiStudioModels(payload);
     const now = Date.now();
     return {
-      provider: "github-copilot",
-      accessToken: minted.token,
-      githubToken,
-      apiBaseUrl: minted.apiBaseUrl,
-      expiresAt: minted.expiresAt,
-      email,
+      provider: "google-gemini-cli",
+      authMode: "ai-studio-key",
+      apiBaseUrl: base,
+      accessToken: apiKey,
+      expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
+      planType: "AI Studio",
+      ...(discoveredModels.length > 0 ? { discoveredModels, discoveredAt: now } : {}),
       connectedAt: now,
       updatedAt: now,
     };
   }
 
-  private async loginOpenRouter(
-    pending: PendingLogin,
-    onProgress?: (p: SubscriptionLoginProgress) => void,
-  ): Promise<StoredOAuthCredential> {
-    const pkce = generatePkce();
-    const redirectUri = `http://127.0.0.1:${OPENROUTER_CALLBACK_PORT}/callback`;
-    const params = new URLSearchParams({
-      callback_url: redirectUri,
-      code_challenge: pkce.challenge,
-      code_challenge_method: "S256",
-    });
-    const authUrl = `${OPENROUTER_AUTH_URL}?${params.toString()}`;
-
-    const codePromise = this.waitForLoopbackOrManualCode({
-      provider: "openrouter",
-      pending,
-      host: "127.0.0.1",
-      port: OPENROUTER_CALLBACK_PORT,
-      callbackPath: "/callback",
-      expectedState: pkce.state,
-      providerDisplayName: "OpenRouter",
-      skipStateCheck: true,
-    });
-
-    onProgress?.({
-      provider: "openrouter",
-      status: "awaiting_browser",
-      authUrl,
-      message: "Complete OpenRouter sign-in in your browser.",
-    });
-    await this.openExternalUrl?.(authUrl);
-
-    const { code } = await codePromise;
-    onProgress?.({ provider: "openrouter", status: "exchanging", message: "Exchanging OpenRouter PKCE code..." });
-
-    const tokenRes = await this.fetchImpl(OPENROUTER_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        code,
-        code_verifier: pkce.verifier,
-        code_challenge_method: "S256",
-      }),
-      signal: pending.abort.signal,
-    });
-    if (!tokenRes.ok) {
-      const errText = await tokenRes.text().catch(() => "");
-      throw new Error(`OpenRouter token exchange failed (${tokenRes.status}): ${errText.slice(0, 200)}`);
-    }
-    const tokens: any = await tokenRes.json();
-    if (!tokens?.key) throw new Error("OpenRouter did not return an API key.");
-    const now = Date.now();
-    return {
-      provider: "openrouter",
-      accessToken: tokens.key,
-      expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
-      connectedAt: now,
-      updatedAt: now,
-    };
+  private async resolveXaiTokenEndpoint(signal?: AbortSignal): Promise<string> {
+    if (this.xaiTokenEndpointCache) return this.xaiTokenEndpointCache;
+    try {
+      const res = await this.fetchImpl(XAI_OIDC_DISCOVERY_URL, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: signal ?? AbortSignal.timeout(10_000),
+      });
+      if (res.ok) {
+        const doc: any = await res.json().catch(() => ({}));
+        const endpoint = typeof doc?.token_endpoint === "string" ? doc.token_endpoint.trim() : "";
+        if (endpoint) {
+          const parsed = new URL(endpoint);
+          const host = parsed.hostname.toLowerCase();
+          if (parsed.protocol === "https:" && (host === "x.ai" || host.endsWith(".x.ai"))) {
+            this.xaiTokenEndpointCache = endpoint;
+            return endpoint;
+          }
+        }
+      }
+    } catch {}
+    return XAI_TOKEN_URL;
   }
 
   private async loginXaiOAuth(
@@ -1233,12 +1387,14 @@ export class OAuthSubscriptionManager {
     });
     await this.openExternalUrl?.(verificationUri);
 
+    const tokenEndpoint = await this.resolveXaiTokenEndpoint(pending.abort.signal);
+
     while (Date.now() < deadline) {
       if (pending.abort.signal.aborted) throw new Error("Sign-in cancelled.");
       await new Promise((r) => setTimeout(r, intervalMs));
       if (pending.abort.signal.aborted) throw new Error("Sign-in cancelled.");
 
-      const pollRes = await this.fetchImpl(XAI_TOKEN_URL, {
+      const pollRes = await this.fetchImpl(tokenEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams({
@@ -1250,16 +1406,17 @@ export class OAuthSubscriptionManager {
       });
       const pollData: any = await pollRes.json().catch(() => ({}));
       if (pollData?.access_token) {
+        const claims = decodeJwtPayload(pollData.access_token);
         let email: string | undefined;
-        let accountId: string | undefined;
+        let accountId: string | undefined = typeof claims?.sub === "string" ? claims.sub : undefined;
         try {
           const uiRes = await this.fetchImpl(XAI_USERINFO_URL, {
-            headers: { Authorization: `Bearer ${pollData.access_token}` },
+            headers: { Authorization: `Bearer ${pollData.access_token}`, Accept: "application/json" },
           });
           if (uiRes.ok) {
             const ui: any = await uiRes.json();
-            email = ui?.email;
-            accountId = ui?.sub;
+            email = typeof ui?.email === "string" ? ui.email.trim().toLowerCase() : undefined;
+            accountId = (typeof ui?.sub === "string" && ui.sub.trim()) || accountId;
           }
         } catch {}
         const now = Date.now();
@@ -1288,15 +1445,22 @@ export class OAuthSubscriptionManager {
     pending: PendingLogin,
     onProgress?: (p: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
-    const deviceRes = await this.fetchImpl(`${KIMI_AUTH_BASE}/api/oauth/device_authorization`, {
+    const { authBase, apiBase } = resolveKimiEndpoints();
+    const kimiHeaders = getKimiCommonHeaders(path.dirname(this.storePath));
+
+    const deviceRes = await this.fetchImpl(`${authBase}/api/oauth/device_authorization`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      headers: {
+        ...kimiHeaders,
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
       body: new URLSearchParams({ client_id: KIMI_OAUTH_CLIENT_ID }).toString(),
       signal: pending.abort.signal,
     });
     if (!deviceRes.ok) throw new Error(`Kimi Code device code request failed (${deviceRes.status})`);
     const dc: any = await deviceRes.json();
-    const verificationUri = dc.verification_uri_complete || dc.verification_uri || KIMI_AUTH_BASE;
+    const verificationUri = dc.verification_uri_complete || dc.verification_uri || authBase;
     const userCode = String(dc.user_code || "");
     const deviceCode = String(dc.device_code || "");
     let intervalMs = Math.max(3, Number(dc.interval) || 5) * 1000;
@@ -1316,9 +1480,13 @@ export class OAuthSubscriptionManager {
       await new Promise((r) => setTimeout(r, intervalMs));
       if (pending.abort.signal.aborted) throw new Error("Sign-in cancelled.");
 
-      const pollRes = await this.fetchImpl(`${KIMI_AUTH_BASE}/api/oauth/token`, {
+      const pollRes = await this.fetchImpl(`${authBase}/api/oauth/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        headers: {
+          ...kimiHeaders,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
         body: new URLSearchParams({
           grant_type: "urn:ietf:params:oauth:grant-type:device_code",
           device_code: deviceCode,
@@ -1336,6 +1504,7 @@ export class OAuthSubscriptionManager {
           refreshToken: pollData.refresh_token,
           expiresAt: now + (Number(pollData.expires_in) || 3600) * 1000 - 300_000,
           accountId: claims?.user_id || claims?.sub,
+          apiBaseUrl: apiBase,
           connectedAt: now,
           updatedAt: now,
         };
@@ -1350,67 +1519,290 @@ export class OAuthSubscriptionManager {
     throw new Error("Kimi Code sign-in timed out.");
   }
 
-  private async loginGitLabDuo(
+  private unwrapZaiEnvelope(body: unknown, operation: string): any {
+    if (body && typeof body === "object" && ("code" in body || "success" in body)) {
+      const env = body as { code?: unknown; msg?: string; data?: unknown; success?: unknown };
+      const codeOk =
+        env.code == null ||
+        env.code === 0 ||
+        env.code === 200 ||
+        env.code === "0" ||
+        env.code === "200";
+      if (env.success === false || !codeOk) {
+        throw new Error(`Z.ai ${operation} failed: ${env.msg || `code ${String(env.code)}`}`);
+      }
+      return "data" in env ? env.data : env;
+    }
+    return body;
+  }
+
+  private async mintZaiApiKey(oauthAccessToken: string, signal?: AbortSignal): Promise<string> {
+    const postJson = async (url: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const res = await this.fetchImpl(url, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+        signal: signal ?? AbortSignal.timeout(20_000),
+      });
+      const text = await res.text().catch(() => "");
+      if (!res.ok) throw new Error(`Z.ai request failed (${res.status}): ${text.slice(0, 200)}`);
+      return text ? JSON.parse(text) : undefined;
+    };
+    const getJson = async (url: string, headers: Record<string, string>) => {
+      const res = await this.fetchImpl(url, {
+        method: "GET",
+        headers: { ...headers, Accept: "application/json" },
+        signal: signal ?? AbortSignal.timeout(20_000),
+      });
+      const text = await res.text().catch(() => "");
+      if (!res.ok) throw new Error(`Z.ai request failed (${res.status}): ${text.slice(0, 200)}`);
+      return text ? JSON.parse(text) : undefined;
+    };
+
+    const bizData = this.unwrapZaiEnvelope(
+      await postJson(ZAI_BUSINESS_LOGIN_URL, { token: oauthAccessToken }),
+      "business login",
+    );
+    const bizToken = String(bizData?.access_token || bizData?.accessToken || "").trim();
+    if (!bizToken) throw new Error("Z.ai business login returned no access token.");
+
+    const auth = { Authorization: `Bearer ${bizToken}` };
+    const customer = this.unwrapZaiEnvelope(
+      await getJson(`${ZAI_BIZ_BASE}/api/biz/customer/getCustomerInfo`, auth),
+      "customer lookup",
+    );
+    const orgs: any[] = Array.isArray(customer?.organizations) ? customer.organizations : [];
+    const org = orgs.find((o) => o?.isDefault) ?? orgs[0];
+    const projects: any[] = Array.isArray(org?.projects) ? org.projects : [];
+    const project = projects.find((p) => p?.isDefault) ?? projects[0];
+    const organizationId = typeof org?.organizationId === "string" ? org.organizationId.trim() : "";
+    const projectId = typeof project?.projectId === "string" ? project.projectId.trim() : "";
+    if (!organizationId || !projectId) {
+      throw new Error("Z.ai key provisioning failed: no organization or project on account.");
+    }
+
+    const keysUrl = `${ZAI_BIZ_BASE}/api/biz/v1/organization/${organizationId}/projects/${projectId}/api_keys`;
+    const listRaw = this.unwrapZaiEnvelope(await getJson(keysUrl, auth), "api key list");
+    const keysList: any[] = Array.isArray(listRaw)
+      ? listRaw
+      : Array.isArray(listRaw?.list)
+        ? listRaw.list
+        : Array.isArray(listRaw?.keys)
+          ? listRaw.keys
+          : Array.isArray(listRaw?.apiKeys)
+            ? listRaw.apiKeys
+            : [];
+    const existing = keysList.find((k) => k?.name === ZAI_KEY_NAME);
+    const keyRecord =
+      existing ??
+      this.unwrapZaiEnvelope(await postJson(keysUrl, { name: ZAI_KEY_NAME }, auth), "api key create");
+    const apiKey = typeof keyRecord?.apiKey === "string" ? keyRecord.apiKey.trim() : "";
+    if (!apiKey) throw new Error("Z.ai key provisioning returned no apiKey.");
+
+    const copied = this.unwrapZaiEnvelope(
+      await getJson(`${keysUrl}/copy/${encodeURIComponent(apiKey)}`, auth),
+      "api key copy",
+    );
+    const secretKey = typeof copied?.secretKey === "string" ? copied.secretKey.trim() : "";
+    if (!secretKey) throw new Error("Z.ai key provisioning returned no secretKey.");
+    return `${apiKey}.${secretKey}`;
+  }
+
+  private async loginZai(
+    pending: PendingLogin,
+    onProgress?: (p: SubscriptionLoginProgress) => void,
+  ): Promise<StoredOAuthCredential> {
+    const state = crypto.randomBytes(16).toString("hex");
+    const params = new URLSearchParams({
+      client_id: ZAI_CLIENT_ID,
+      redirect_uri: ZAI_REDIRECT_URI,
+      response_type: "code",
+      state,
+    });
+    const authUrl = `${ZAI_AUTHORIZE_URL}?${params.toString()}`;
+
+    const inputPromise = new Promise<{ mode: "code"; code: string } | { mode: "apikey"; apiKey: string }>(
+      (resolve, reject) => {
+        let settled = false;
+        let timeout: ReturnType<typeof setTimeout> | null = null;
+        const finish = (fn: () => void) => {
+          if (settled) return;
+          settled = true;
+          if (timeout) clearTimeout(timeout);
+          pending.submitManualCode = undefined;
+          pending.abort.signal.removeEventListener("abort", onAbort);
+          fn();
+        };
+        const onAbort = () => finish(() => reject(new Error("Sign-in cancelled.")));
+        pending.abort.signal.addEventListener("abort", onAbort, { once: true });
+
+        timeout = setTimeout(() => {
+          finish(() => reject(new Error("Z.AI sign-in timed out after 10 minutes.")));
+        }, 10 * 60 * 1000);
+
+        pending.submitManualCode = (rawInput: string) => {
+          const trimmed = rawInput.trim();
+          if (!trimmed) return;
+          // Check direct durable id.secret key BEFORE parseAuthorizationCodeInput (which treats plain text as a code)
+          if (/^[a-f0-9]{16,}\.[A-Za-z0-9_-]{8,}$/i.test(trimmed)) {
+            finish(() => resolve({ mode: "apikey", apiKey: trimmed }));
+            return;
+          }
+          const parsed = parseAuthorizationCodeInput(trimmed);
+          if (parsed.code) {
+            if (parsed.state && parsed.state !== state) {
+              finish(() => reject(new Error("OAuth state mismatch in pasted Z.AI callback URL.")));
+              return;
+            }
+            finish(() => resolve({ mode: "code", code: parsed.code! }));
+          }
+        };
+      },
+    );
+
+    onProgress?.({
+      provider: "zai",
+      status: "awaiting_browser",
+      authUrl,
+      message:
+        "Sign in with Z.AI in your browser, then paste the zcode:// callback URL, authorization code, or your id.secret API key.",
+    });
+    await this.openExternalUrl?.(authUrl);
+
+    const submitted = await inputPromise;
+    const now = Date.now();
+    if (submitted.mode === "apikey") {
+      return {
+        provider: "zai",
+        accessToken: submitted.apiKey,
+        expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
+        connectedAt: now,
+        updatedAt: now,
+      };
+    }
+
+    onProgress?.({ provider: "zai", status: "exchanging", message: "Provisioning Z.AI GLM Coding key..." });
+    const tokenRes = await this.fetchImpl(ZAI_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        provider: "zai",
+        code: submitted.code,
+        redirect_uri: ZAI_REDIRECT_URI,
+        state,
+      }),
+      signal: pending.abort.signal,
+    });
+    if (!tokenRes.ok) {
+      const txt = await tokenRes.text().catch(() => "");
+      throw new Error(`Z.AI token exchange failed (${tokenRes.status}): ${txt.slice(0, 250)}`);
+    }
+    const tokenBody = this.unwrapZaiEnvelope(await tokenRes.json(), "token exchange");
+    const oauthToken = String(tokenBody?.zai?.access_token || "").trim();
+    if (!oauthToken) throw new Error("Z.AI token exchange returned no access token.");
+    const email = typeof tokenBody?.user?.email === "string" ? tokenBody.user.email.trim().toLowerCase() : undefined;
+    const accountId = typeof tokenBody?.user?.id === "string" ? tokenBody.user.id.trim() : undefined;
+    const mintedKey = await this.mintZaiApiKey(oauthToken, pending.abort.signal);
+
+    return {
+      provider: "zai",
+      accessToken: mintedKey,
+      expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
+      email,
+      accountId,
+      connectedAt: now,
+      updatedAt: now,
+    };
+  }
+
+  private async loginOpenRouter(
     pending: PendingLogin,
     onProgress?: (p: SubscriptionLoginProgress) => void,
   ): Promise<StoredOAuthCredential> {
     const pkce = generatePkce();
-    const redirectUri = (process.env.GITLAB_REDIRECT_URI || `http://localhost:${GITLAB_CALLBACK_PORT}/callback`).trim();
+    let resolveBoundUri: ((uri: string) => void) | null = null;
+    const boundUriPromise = new Promise<string>((resolve) => {
+      resolveBoundUri = resolve;
+    });
+
+    const codePromise = this.waitForLoopbackOrManualCode({
+      provider: "openrouter",
+      pending,
+      host: "127.0.0.1",
+      port: OPENROUTER_CALLBACK_PORT,
+      allowRandomFallback: true,
+      callbackPath: "/callback",
+      expectedState: pkce.state,
+      providerDisplayName: "OpenRouter",
+      skipStateCheck: true,
+      directApiKeyPrefix: "sk-or-",
+      onListening: (uri) => resolveBoundUri?.(uri),
+    });
+
+    const redirectUri = await Promise.race([
+      boundUriPromise,
+      codePromise.then((r) => r.redirectUri),
+    ]);
     const params = new URLSearchParams({
-      client_id: GITLAB_CLIENT_ID,
-      redirect_uri: redirectUri,
-      response_type: "code",
-      scope: "api",
-      state: pkce.state,
+      callback_url: redirectUri,
       code_challenge: pkce.challenge,
       code_challenge_method: "S256",
     });
-    const authUrl = `${GITLAB_AUTH_URL}?${params.toString()}`;
-
-    const codePromise = this.waitForLoopbackOrManualCode({
-      provider: "gitlab-duo",
-      pending,
-      host: "localhost",
-      port: GITLAB_CALLBACK_PORT,
-      callbackPath: "/callback",
-      expectedState: pkce.state,
-      providerDisplayName: "GitLab Duo",
-    });
+    const authUrl = `${OPENROUTER_AUTH_URL}?${params.toString()}`;
 
     onProgress?.({
-      provider: "gitlab-duo",
+      provider: "openrouter",
       status: "awaiting_browser",
       authUrl,
-      message: "Complete GitLab Duo sign-in in your browser.",
+      message: "Complete OpenRouter sign-in in your browser (or paste an sk-or-... API key).",
     });
     await this.openExternalUrl?.(authUrl);
 
-    const { code } = await codePromise;
-    onProgress?.({ provider: "gitlab-duo", status: "exchanging", message: "Exchanging GitLab authorization code..." });
+    const { code, directApiKey } = await codePromise;
 
-    const tokenRes = await this.fetchImpl(GITLAB_TOKEN_URL, {
+    const now = Date.now();
+    if (directApiKey) {
+      onProgress?.({ provider: "openrouter", status: "exchanging", message: "Validating OpenRouter API key..." });
+      const checkRes = await this.fetchImpl("https://openrouter.ai/api/v1/auth/key", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${directApiKey}`, Accept: "application/json" },
+        signal: pending.abort.signal,
+      });
+      if (!checkRes.ok) {
+        const txt = await checkRes.text().catch(() => "");
+        throw new Error(`OpenRouter key validation failed (${checkRes.status}): ${txt.slice(0, 200)}`);
+      }
+      return {
+        provider: "openrouter",
+        accessToken: directApiKey,
+        expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
+        connectedAt: now,
+        updatedAt: now,
+      };
+    }
+
+    onProgress?.({ provider: "openrouter", status: "exchanging", message: "Exchanging OpenRouter PKCE code..." });
+
+    const tokenRes = await this.fetchImpl(OPENROUTER_TOKEN_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: GITLAB_CLIENT_ID,
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
         code,
-        redirect_uri: redirectUri,
         code_verifier: pkce.verifier,
-      }).toString(),
+        code_challenge_method: "S256",
+      }),
       signal: pending.abort.signal,
     });
     if (!tokenRes.ok) {
       const errText = await tokenRes.text().catch(() => "");
-      throw new Error(`GitLab Duo token exchange failed (${tokenRes.status}): ${errText.slice(0, 200)}`);
+      throw new Error(`OpenRouter token exchange failed (${tokenRes.status}): ${errText.slice(0, 200)}`);
     }
     const tokens: any = await tokenRes.json();
-    const now = Date.now();
+    if (!tokens?.key) throw new Error("OpenRouter did not return an API key.");
     return {
-      provider: "gitlab-duo",
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      expiresAt: now + (Number(tokens.expires_in) || 7200) * 1000 - 300_000,
+      provider: "openrouter",
+      accessToken: tokens.key,
+      expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
       connectedAt: now,
       updatedAt: now,
     };
@@ -1421,25 +1813,16 @@ export class OAuthSubscriptionManager {
     cred: StoredOAuthCredential,
   ): Promise<StoredOAuthCredential> {
     const now = Date.now();
-    if (provider === "github-copilot" && cred.githubToken) {
-      const minted = await this.mintGitHubCopilotSessionToken(cred.githubToken);
-      return {
-        ...cred,
-        accessToken: minted.token,
-        apiBaseUrl: minted.apiBaseUrl,
-        expiresAt: minted.expiresAt,
-        updatedAt: now,
-      };
-    }
 
     if (provider === "openai-codex" && cred.refreshToken) {
       const res = await this.fetchImpl(OPENAI_TOKEN_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams({
           grant_type: "refresh_token",
           refresh_token: cred.refreshToken,
           client_id: OPENAI_CLIENT_ID,
+          refresh_reason: "expired",
         }).toString(),
       });
       if (!res.ok) throw new Error(`OpenAI token refresh failed (${res.status}). Please sign in again.`);
@@ -1458,17 +1841,18 @@ export class OAuthSubscriptionManager {
     }
 
     if (provider === "anthropic" && cred.refreshToken) {
-      const res = await this.fetchImpl(ANTHROPIC_TOKEN_URL, {
+      const res = await this.fetchImpl(ANTHROPIC_REFRESH_TOKEN_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "anthropic-beta": "oauth-2025-04-20",
-          "User-Agent": "claude-code/2.1.76",
+          Accept: "application/json, text/plain, */*",
+          "User-Agent": CLAUDE_AXIOS_UA,
         },
         body: JSON.stringify({
           grant_type: "refresh_token",
           refresh_token: cred.refreshToken,
           client_id: ANTHROPIC_CLIENT_ID,
+          scope: ANTHROPIC_REFRESH_SCOPE,
         }),
       });
       if (!res.ok) throw new Error(`Anthropic token refresh failed (${res.status}). Please sign in again.`);
@@ -1482,15 +1866,16 @@ export class OAuthSubscriptionManager {
       };
     }
 
-    if (provider === "google-gemini-cli" && cred.refreshToken) {
+    if (provider === "google-gemini-cli" && cred.refreshToken && cred.authMode === "cloudcode-pa") {
+      const customCreds = getGoogleCliOAuthCredentials();
       const res = await this.fetchImpl(GOOGLE_TOKEN_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams({
           grant_type: "refresh_token",
           refresh_token: cred.refreshToken,
-          client_id: getGoogleCliOAuthCredentials().clientId,
-          client_secret: getGoogleCliOAuthCredentials().clientSecret,
+          client_id: customCreds.clientId,
+          client_secret: customCreds.clientSecret,
         }).toString(),
       });
       if (!res.ok) throw new Error(`Google token refresh failed (${res.status}). Please sign in again.`);
@@ -1505,7 +1890,8 @@ export class OAuthSubscriptionManager {
     }
 
     if (provider === "xai-oauth" && cred.refreshToken) {
-      const res = await this.fetchImpl(XAI_TOKEN_URL, {
+      const tokenEndpoint = await this.resolveXaiTokenEndpoint();
+      const res = await this.fetchImpl(tokenEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams({
@@ -1516,19 +1902,41 @@ export class OAuthSubscriptionManager {
       });
       if (!res.ok) throw new Error(`xAI token refresh failed (${res.status}). Please sign in again.`);
       const tokens: any = await res.json();
+      let email = cred.email;
+      let accountId = cred.accountId;
+      if (!email || !accountId) {
+        try {
+          const uiRes = await this.fetchImpl(XAI_USERINFO_URL, {
+            headers: { Authorization: `Bearer ${tokens.access_token}`, Accept: "application/json" },
+          });
+          if (uiRes.ok) {
+            const ui: any = await uiRes.json();
+            email = email ?? (typeof ui?.email === "string" ? ui.email.trim().toLowerCase() : undefined);
+            accountId = accountId ?? (typeof ui?.sub === "string" && ui.sub.trim() ? ui.sub.trim() : undefined);
+          }
+        } catch {}
+      }
       return {
         ...cred,
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token || cred.refreshToken,
         expiresAt: now + (Number(tokens.expires_in) || 3600) * 1000 - 300_000,
+        email,
+        accountId,
         updatedAt: now,
       };
     }
 
     if (provider === "kimi-code" && cred.refreshToken) {
-      const res = await this.fetchImpl(`${KIMI_AUTH_BASE}/api/oauth/token`, {
+      const { authBase } = resolveKimiEndpoints();
+      const kimiHeaders = getKimiCommonHeaders(path.dirname(this.storePath));
+      const res = await this.fetchImpl(`${authBase}/api/oauth/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        headers: {
+          ...kimiHeaders,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
         body: new URLSearchParams({
           grant_type: "refresh_token",
           refresh_token: cred.refreshToken,
@@ -1542,27 +1950,6 @@ export class OAuthSubscriptionManager {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token || cred.refreshToken,
         expiresAt: now + (Number(tokens.expires_in) || 3600) * 1000 - 300_000,
-        updatedAt: now,
-      };
-    }
-
-    if (provider === "gitlab-duo" && cred.refreshToken) {
-      const res = await this.fetchImpl(GITLAB_TOKEN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          refresh_token: cred.refreshToken,
-          client_id: GITLAB_CLIENT_ID,
-        }).toString(),
-      });
-      if (!res.ok) throw new Error(`GitLab Duo token refresh failed (${res.status}). Please sign in again.`);
-      const tokens: any = await res.json();
-      return {
-        ...cred,
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token || cred.refreshToken,
-        expiresAt: now + (Number(tokens.expires_in) || 7200) * 1000 - 300_000,
         updatedAt: now,
       };
     }
@@ -1594,10 +1981,6 @@ export class OAuthSubscriptionManager {
     return result;
   }
 
-  /**
-   * Returns cached live-discovered models if fresh (< 10 min), otherwise fetches live
-   * from the signed-in provider's API, falling back gracefully to stale cache on network errors.
-   */
   public async getModels(provider: SubscriptionProviderId): Promise<SubscriptionModelPreset[]> {
     this.ensureLoaded();
     const cred = this.cache[provider];
@@ -1618,9 +2001,6 @@ export class OAuthSubscriptionManager {
     }
   }
 
-  /**
-   * Fetches available models directly from the signed-in provider's API and persists them encrypted.
-   */
   public async fetchModels(provider: SubscriptionProviderId): Promise<SubscriptionModelPreset[]> {
     this.ensureLoaded();
     const existingLock = this.modelFetchLocks.get(provider);
@@ -1639,8 +2019,8 @@ export class OAuthSubscriptionManager {
         discovered = await this.fetchAnthropicModels(cred);
       } else if (provider === "google-gemini-cli") {
         discovered = await this.fetchGoogleGeminiModels(cred);
-      } else if (provider === "github-copilot") {
-        discovered = await this.fetchGitHubCopilotModels(cred);
+      } else if (provider === "zai") {
+        discovered = await this.fetchZaiModels(cred);
       } else {
         discovered = await this.fetchOpenAiCompatibleOAuthModels(provider, cred);
       }
@@ -1668,8 +2048,8 @@ export class OAuthSubscriptionManager {
 
   private async fetchOpenAiCodexModels(cred: StoredOAuthCredential): Promise<SubscriptionModelPreset[]> {
     const endpoints = [
-      "https://chatgpt.com/backend-api/codex/models?client_version=0.169.0",
-      "https://chatgpt.com/backend-api/models?client_version=0.169.0",
+      `https://chatgpt.com/backend-api/codex/models?client_version=${CODEX_CLIENT_VERSION}`,
+      `https://chatgpt.com/backend-api/models?client_version=${CODEX_CLIENT_VERSION}`,
     ];
     let lastError = "Failed to fetch OpenAI Codex models.";
     for (const url of endpoints) {
@@ -1678,8 +2058,8 @@ export class OAuthSubscriptionManager {
         headers: {
           Authorization: `Bearer ${cred.accessToken}`,
           Accept: "application/json",
-          originator: "omp",
-          version: "0.169.0",
+          originator: "codex_cli_rs",
+          version: CODEX_CLIENT_VERSION,
           ...(cred.accountId ? { "chatgpt-account-id": cred.accountId } : {}),
         },
         signal: AbortSignal.timeout(15_000),
@@ -1704,7 +2084,8 @@ export class OAuthSubscriptionManager {
           const thinkingLevels = rawLevels
             .map((lvl) => (typeof lvl === "string" ? lvl : lvl?.effort || lvl?.level))
             .filter((s): s is string => typeof s === "string" && s.length > 0);
-          const supportsThinking = thinkingLevels.length > 0 || Boolean(m.default_reasoning_level || m.supports_reasoning_summaries);
+          const supportsThinking =
+            thinkingLevels.length > 0 || Boolean(m.default_reasoning_level || m.supports_reasoning_summaries);
           const inputModalities: string[] = Array.isArray(m.input_modalities)
             ? m.input_modalities.filter((x: unknown): x is string => typeof x === "string")
             : ["text"];
@@ -1730,7 +2111,7 @@ export class OAuthSubscriptionManager {
         Authorization: `Bearer ${cred.accessToken}`,
         "anthropic-version": "2023-06-01",
         "anthropic-beta": "oauth-2025-04-20",
-        "User-Agent": "claude-code/2.1.76",
+        "User-Agent": CLAUDE_CLI_USER_AGENT,
         Accept: "application/json",
       },
       signal: AbortSignal.timeout(15_000),
@@ -1745,7 +2126,9 @@ export class OAuthSubscriptionManager {
       .filter((m) => m && m.id)
       .map((m) => {
         const id = String(m.id).trim();
-        const isReasoning = /claude-(?:3-7|sonnet-4|opus-4|haiku-4)/i.test(id) || Boolean(m.supports_thinking);
+        const isReasoning =
+          /claude-(?:3-7|sonnet-4|opus-4|haiku-4|sonnet-5|opus-5|haiku-5|fable|mythos)/i.test(id) ||
+          Boolean(m.supports_thinking);
         return {
           id,
           name: String(m.display_name || m.name || id).trim(),
@@ -1759,10 +2142,28 @@ export class OAuthSubscriptionManager {
   }
 
   private async fetchGoogleGeminiModels(cred: StoredOAuthCredential): Promise<SubscriptionModelPreset[]> {
+    if (cred.authMode !== "cloudcode-pa" && !cred.projectId) {
+      const base = (cred.apiBaseUrl || GOOGLE_GEMINI_BASE_URL).replace(/\/+$/, "");
+      const res = await this.fetchImpl(`${base}/models?pageSize=100`, {
+        method: "GET",
+        headers: {
+          "x-goog-api-key": cred.accessToken,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        throw new Error(`Google AI Studio models fetch failed (${res.status}): ${txt.slice(0, 200)}`);
+      }
+      const data: any = await res.json().catch(() => ({}));
+      return this.parseGoogleAiStudioModels(data);
+    }
     if (!cred.projectId) {
-      cred.projectId = await this.discoverGoogleCodeAssistProject(cred.accessToken, AbortSignal.timeout(12_000)).catch(
-        () => undefined,
-      );
+      cred.projectId = await this.discoverGoogleCodeAssistProject(
+        cred.accessToken,
+        AbortSignal.timeout(12_000),
+      ).catch(() => undefined);
     }
     const headers = {
       Authorization: `Bearer ${cred.accessToken}`,
@@ -1847,6 +2248,7 @@ export class OAuthSubscriptionManager {
             },
             updatedAt: Date.now(),
           };
+          this.persist();
         }
       }
     } else if (metaMap.size === 0) {
@@ -1863,7 +2265,7 @@ export class OAuthSubscriptionManager {
           .split("-")
           .map((p) => (p.length > 0 ? p[0]!.toUpperCase() + p.slice(1) : p))
           .join(" ");
-      const supportsThinking = Boolean(m.supportsThinking || /2\.5|3-/i.test(id));
+      const supportsThinking = Boolean(m.supportsThinking || /2\.5|3-|4-/i.test(id));
       return {
         id,
         name: displayName,
@@ -1876,48 +2278,38 @@ export class OAuthSubscriptionManager {
     });
   }
 
-  private async fetchGitHubCopilotModels(cred: StoredOAuthCredential): Promise<SubscriptionModelPreset[]> {
-    const base = (cred.apiBaseUrl || SUBSCRIPTION_PROVIDERS["github-copilot"].baseUrl).replace(/\/+$/, "");
-    const res = await this.fetchImpl(`${base}/models`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${cred.accessToken}`,
-        Accept: "application/json",
-        "Copilot-Integration-Id": "vscode-chat",
-        "Editor-Version": "vscode/1.100.0",
-        "Editor-Plugin-Version": "copilot-chat/0.26.7",
-        "User-Agent": "GitHubCopilotChat/0.26.7",
-      },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(`GitHub Copilot models fetch failed (${res.status}): ${txt.slice(0, 200)}`);
-    }
-    const data: any = await res.json().catch(() => ({}));
-    const rawList: any[] = Array.isArray(data)
-      ? data
-      : Array.isArray(data?.data)
-        ? data.data
-        : Array.isArray(data?.models)
-          ? data.models
-          : [];
-    return rawList
-      .filter((m) => m && m.id && m.capabilities?.type !== "embeddings")
-      .map((m) => {
-        const id = String(m.id).trim();
-        const limits = m.capabilities?.limits || {};
-        const supports = m.capabilities?.supports || {};
-        const supportsThinking = Boolean(supports.thinking || /o1|o3|o4|sonnet|opus|gemini-2\.5|gemini-3|gpt-5/i.test(id));
-        return {
-          id,
-          name: String(m.name || m.display_name || id).trim(),
-          contextWindow: this.formatTokenCount(Number(limits.max_context_window_tokens ?? limits.max_prompt_tokens ?? 128_000)),
-          maxOutput: this.formatTokenCount(Number(limits.max_output_tokens ?? 16_384)),
-          supportsThinking,
-          inputTypes: supports.vision ? ["text", "image"] : ["text"],
-        };
+  private async fetchZaiModels(cred: StoredOAuthCredential): Promise<SubscriptionModelPreset[]> {
+    const base = (cred.apiBaseUrl || SUBSCRIPTION_PROVIDERS.zai.baseUrl).replace(/\/+$/, "");
+    let remote: SubscriptionModelPreset[] = [];
+    try {
+      const res = await this.fetchImpl(`${base}/models`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${cred.accessToken}`,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(15_000),
       });
+      if (res.ok) {
+        const data: any = await res.json().catch(() => ({}));
+        const rawList: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+        remote = rawList
+          .filter((m) => m && m.id)
+          .map((m) => {
+            const id = String(m.id).trim();
+            return {
+              id,
+              name: String(m.name || m.display_name || id).trim(),
+              contextWindow: this.formatTokenCount(Number(m.context_length ?? m.context_window ?? 200_000)),
+              maxOutput: this.formatTokenCount(Number(m.max_tokens ?? m.max_output_tokens ?? 131_072)),
+              supportsThinking: /glm-(?:4\.[5-9]|5)/i.test(id),
+              thinkingLevels: ["low", "medium", "high"],
+              inputTypes: ["text", ...(id.includes("v") || id.includes("5.3-flash") || id.includes("5.4") ? ["image"] : [])],
+            };
+          });
+      }
+    } catch {}
+    return [...ZAI_CURATED_MODELS, ...remote];
   }
 
   private async fetchOpenAiCompatibleOAuthModels(
@@ -1929,16 +2321,17 @@ export class OAuthSubscriptionManager {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${cred.accessToken}`,
       Accept: "application/json",
+      ...(provider === "kimi-code" ? getKimiCommonHeaders(path.dirname(this.storePath)) : {}),
     };
-    if (provider === "kimi-code") {
-      headers["User-Agent"] = "KimiCLI/1.3.0";
-    }
     const res = await this.fetchImpl(`${base}/models`, {
       method: "GET",
       headers,
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
+      if (provider === "xai-oauth") {
+        return XAI_CURATED_MODELS;
+      }
       const txt = await res.text().catch(() => "");
       throw new Error(`${meta.name} models fetch failed (${res.status}): ${txt.slice(0, 200)}`);
     }
@@ -1950,23 +2343,47 @@ export class OAuthSubscriptionManager {
         : Array.isArray(data?.models)
           ? data.models
           : [];
-    return rawList
+    const mapped = rawList
       .filter((m) => m && (m.id || m.name))
       .slice(0, 200)
       .map((m) => {
         const id = String(m.id || m.name).trim();
         const inputModalities: string[] = Array.isArray(m.architecture?.input_modalities)
-          ? m.architecture.input_modalities
+          ? [...m.architecture.input_modalities]
           : ["text"];
+        if (
+          provider === "kimi-code" &&
+          (/k2\.5|kimi-for-coding|k3/i.test(id) || Boolean(m.supports_image_in)) &&
+          !inputModalities.includes("image")
+        ) {
+          inputModalities.push("image");
+        }
         return {
           id,
           name: String(m.name || m.display_name || id).trim(),
-          contextWindow: this.formatTokenCount(Number(m.context_length ?? m.context_window)),
-          maxOutput: this.formatTokenCount(Number(m.top_provider?.max_completion_tokens ?? m.max_output_tokens)),
-          supportsThinking: Boolean(m.supports_reasoning || /reasoning|think|r1|opus|sonnet-4|gpt-5|grok-4/i.test(id)),
+          contextWindow: this.formatTokenCount(Number(m.context_length ?? m.context_window ?? (provider === "kimi-code" ? 262_144 : undefined))),
+          maxOutput: this.formatTokenCount(Number(m.top_provider?.max_completion_tokens ?? m.max_output_tokens ?? (provider === "kimi-code" ? 65_536 : undefined))),
+          supportsThinking: Boolean(m.supports_reasoning || /reasoning|think|r1|opus|sonnet|gpt-5|grok-4|kimi/i.test(id)),
           inputTypes: inputModalities.length > 0 ? inputModalities : ["text"],
         };
       });
+    if (provider === "xai-oauth") {
+      return this.dedupeModels([...XAI_CURATED_MODELS, ...mapped]);
+    }
+    if (provider === "kimi-code" && mapped.length === 0) {
+      return [
+        {
+          id: "kimi-for-coding",
+          name: "Kimi for Coding",
+          contextWindow: "262K",
+          maxOutput: "64K",
+          supportsThinking: true,
+          thinkingLevels: ["minimal", "low", "medium", "high"],
+          inputTypes: ["text", "image"],
+        },
+      ];
+    }
+    return mapped;
   }
 
   private clampPercent(val: unknown): number | undefined {
@@ -1999,10 +2416,23 @@ export class OAuthSubscriptionManager {
     return `${Math.round(minutes)}m Limit`;
   }
 
-  /**
-   * Captures live rate-limit headers returned during an OAuth provider inference call
-   * (OMP pattern: x-codex-primary/secondary, anthropic-ratelimit-unified-5h/7d, etc.).
-   */
+  private parseClaudeProfilePlan(profile: any): string | undefined {
+    const org = profile?.organization;
+    if (!org || typeof org !== "object") return undefined;
+    const map: Record<string, string> = {
+      claude_max: "Max",
+      claude_pro: "Pro",
+      claude_team: "Team",
+      claude_enterprise: "Enterprise",
+    };
+    const typeKey = typeof org.organization_type === "string" ? org.organization_type.toLowerCase() : "";
+    const tier = typeof org.rate_limit_tier === "string" ? org.rate_limit_tier : "";
+    const mult = /max_(\d+x)/i.exec(tier)?.[1]?.toLowerCase();
+    const base = map[typeKey] ?? (mult ? "Max" : undefined);
+    if (!base) return undefined;
+    return mult ? `${base} ${mult}` : base;
+  }
+
   public recordRateLimitHeaders(
     provider: SubscriptionProviderId,
     rawHeaders: Record<string, string>,
@@ -2084,10 +2514,6 @@ export class OAuthSubscriptionManager {
     return snapshot;
   }
 
-  /**
-   * Returns cached rate limits if fresh (< 2 min), otherwise queries the provider usage API
-   * (falling back to cached response-header windows when the endpoint is unavailable).
-   */
   public async getRateLimits(
     provider: SubscriptionProviderId,
     forceRefresh = false,
@@ -2127,14 +2553,12 @@ export class OAuthSubscriptionManager {
         headers: {
           Authorization: `Bearer ${cred.accessToken}`,
           Accept: "application/json",
-          originator: "omp",
+          originator: "codex_cli_rs",
           ...(cred.accountId ? { "chatgpt-account-id": cred.accountId } : {}),
         },
         signal: AbortSignal.timeout(10_000),
       });
-      if (!res.ok) {
-        return cred.quota ?? null;
-      }
+      if (!res.ok) return cred.quota ?? null;
       const data: any = await res.json().catch(() => ({}));
       if (typeof data?.plan_type === "string" && data.plan_type) {
         planType = data.plan_type.toLowerCase();
@@ -2143,9 +2567,10 @@ export class OAuthSubscriptionManager {
       if (rl?.primary_window) {
         const used = this.clampPercent(rl.primary_window.used_percent);
         if (used !== undefined) {
-          const mins = typeof rl.primary_window.limit_window_seconds === "number"
-            ? rl.primary_window.limit_window_seconds / 60
-            : 300;
+          const mins =
+            typeof rl.primary_window.limit_window_seconds === "number"
+              ? rl.primary_window.limit_window_seconds / 60
+              : 300;
           windows.push({
             label: this.formatWindowMinutesLabel(mins),
             usedPercent: used,
@@ -2159,9 +2584,10 @@ export class OAuthSubscriptionManager {
       if (rl?.secondary_window) {
         const used = this.clampPercent(rl.secondary_window.used_percent);
         if (used !== undefined) {
-          const mins = typeof rl.secondary_window.limit_window_seconds === "number"
-            ? rl.secondary_window.limit_window_seconds / 60
-            : 10080;
+          const mins =
+            typeof rl.secondary_window.limit_window_seconds === "number"
+              ? rl.secondary_window.limit_window_seconds / 60
+              : 10080;
           windows.push({
             label: this.formatWindowMinutesLabel(mins),
             usedPercent: used,
@@ -2169,6 +2595,42 @@ export class OAuthSubscriptionManager {
             resetsAt:
               this.parseResetEpochMs(rl.secondary_window.reset_at) ??
               this.parseResetEpochMs(rl.secondary_window.reset_after_seconds),
+          });
+        }
+      }
+      if (Array.isArray(data?.additional_rate_limits)) {
+        for (const extra of data.additional_rate_limits) {
+          const pw = extra?.rate_limit?.primary_window;
+          const used = this.clampPercent(pw?.used_percent);
+          if (used === undefined) continue;
+          const name = String(extra?.limit_name || extra?.metered_feature || "Extra").trim();
+          const mins = typeof pw?.limit_window_seconds === "number" ? pw.limit_window_seconds / 60 : 300;
+          windows.push({
+            label: `${this.formatWindowMinutesLabel(mins)} (${name})`,
+            usedPercent: used,
+            remainingPercent: 100 - used,
+            resetsAt: this.parseResetEpochMs(pw.reset_at) ?? this.parseResetEpochMs(pw.reset_after_seconds),
+          });
+        }
+      }
+      const cap = data?.spend_control?.individual_limit;
+      if (cap && typeof cap === "object") {
+        const limitNum = Number(cap.limit);
+        const usedNum = Number(cap.used);
+        const usedPct =
+          Number.isFinite(limitNum) && limitNum > 0 && Number.isFinite(usedNum)
+            ? this.clampPercent((usedNum / limitNum) * 100)
+            : this.clampPercent(cap.used_percent);
+        if (usedPct !== undefined) {
+          windows.push({
+            label: "Spend Cap",
+            usedPercent: usedPct,
+            remainingPercent: 100 - usedPct,
+            resetsAt: this.parseResetEpochMs(cap.reset_at) ?? this.parseResetEpochMs(cap.reset_after_seconds),
+            detail:
+              Number.isFinite(usedNum) && Number.isFinite(limitNum)
+                ? `${usedNum.toFixed(2)} / ${limitNum.toFixed(2)} credits`
+                : undefined,
           });
         }
       }
@@ -2182,19 +2644,31 @@ export class OAuthSubscriptionManager {
         }
       }
     } else if (provider === "anthropic") {
-      const res = await this.fetchImpl("https://api.anthropic.com/api/oauth/usage", {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${cred.accessToken}`,
-          "anthropic-beta": "oauth-2025-04-20",
-          "User-Agent": "claude-code/2.1.76",
-          Accept: "application/json",
-        },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        return cred.quota ?? null;
+      const headers = {
+        Authorization: `Bearer ${cred.accessToken}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": CLAUDE_CLI_USER_AGENT,
+        Accept: "application/json, text/plain, */*",
+      };
+      const [res, profileRes] = await Promise.all([
+        this.fetchImpl("https://api.anthropic.com/api/oauth/usage", {
+          method: "GET",
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        }),
+        !planType
+          ? this.fetchImpl("https://api.anthropic.com/api/oauth/profile", {
+              method: "GET",
+              headers,
+              signal: AbortSignal.timeout(8_000),
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (profileRes?.ok) {
+        const prof: any = await profileRes.json().catch(() => null);
+        planType = this.parseClaudeProfilePlan(prof) ?? planType;
       }
+      if (!res.ok) return cred.quota ?? null;
       const data: any = await res.json().catch(() => ({}));
       if (data?.five_hour) {
         const used = this.clampPercent(data.five_hour.utilization);
@@ -2218,62 +2692,266 @@ export class OAuthSubscriptionManager {
           });
         }
       }
+      if (Array.isArray(data?.limits)) {
+        for (const entry of data.limits) {
+          if (entry?.kind !== "weekly_scoped") continue;
+          const display = entry?.scope?.model?.display_name;
+          const used = this.clampPercent(entry?.percent);
+          if (!display || used === undefined) continue;
+          windows.push({
+            label: `Weekly (${String(display).trim()})`,
+            usedPercent: used,
+            remainingPercent: 100 - used,
+            resetsAt: this.parseResetEpochMs(entry.resets_at),
+          });
+        }
+      }
+      if (data?.spend?.enabled === true && data.spend.used && typeof data.spend.used.amount_minor === "number") {
+        const exp = typeof data.spend.used.exponent === "number" ? data.spend.used.exponent : 2;
+        const usedUsd = data.spend.used.amount_minor / 10 ** exp;
+        const limMinor = data.spend.limit?.amount_minor;
+        const limExp = typeof data.spend.limit?.exponent === "number" ? data.spend.limit.exponent : exp;
+        const limUsd = typeof limMinor === "number" ? limMinor / 10 ** limExp : undefined;
+        const usedPct = limUsd && limUsd > 0 ? this.clampPercent((usedUsd / limUsd) * 100) : undefined;
+        windows.push({
+          label: "Extra Usage",
+          ...(usedPct !== undefined ? { usedPercent: usedPct, remainingPercent: 100 - usedPct } : {}),
+          detail: limUsd !== undefined ? `$${usedUsd.toFixed(2)} / $${limUsd.toFixed(2)}` : `$${usedUsd.toFixed(2)} used`,
+        });
+      } else if (data?.extra_usage?.is_enabled === true && typeof data.extra_usage.used_credits === "number") {
+        const dec = typeof data.extra_usage.decimal_places === "number" ? data.extra_usage.decimal_places : 2;
+        const usedUsd = data.extra_usage.used_credits / 10 ** dec;
+        const limUsd =
+          typeof data.extra_usage.monthly_limit === "number"
+            ? data.extra_usage.monthly_limit / 10 ** dec
+            : undefined;
+        const usedPct = limUsd && limUsd > 0 ? this.clampPercent((usedUsd / limUsd) * 100) : undefined;
+        windows.push({
+          label: "Extra Usage",
+          ...(usedPct !== undefined ? { usedPercent: usedPct, remainingPercent: 100 - usedPct } : {}),
+          detail: limUsd !== undefined ? `$${usedUsd.toFixed(2)} / $${limUsd.toFixed(2)}` : `$${usedUsd.toFixed(2)} used`,
+        });
+      }
     } else if (provider === "google-gemini-cli") {
-      if (!cred.quota) {
+      if (cred.authMode === "cloudcode-pa" || cred.projectId) {
         await this.fetchGoogleGeminiModels(cred).catch(() => {});
       }
       return this.cache["google-gemini-cli"]?.quota ?? null;
-    } else if (provider === "github-copilot" && cred.githubToken) {
-      const res = await this.fetchImpl("https://api.github.com/copilot_internal/user", {
+    } else if (provider === "xai-oauth") {
+      const headers = {
+        Authorization: `Bearer ${cred.accessToken}`,
+        Accept: "application/json",
+        "X-XAI-Token-Auth": "xai-grok-cli",
+      };
+      const creditsRes = await this.fetchImpl(`${XAI_CLI_BILLING_URL}?format=credits`, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+      const creditsData: any = creditsRes.ok ? await creditsRes.json().catch(() => null) : null;
+      const cfg = creditsData?.config;
+      let addedPrimary = false;
+      if (cfg?.currentPeriod && String(cfg.currentPeriod.type || "").toUpperCase().includes("WEEK")) {
+        const endMs = this.parseResetEpochMs(cfg.currentPeriod.end);
+        const rawPct = cfg.creditUsagePercent;
+        const usedPct =
+          rawPct === undefined || rawPct === null
+            ? endMs && endMs > Date.now()
+              ? 0
+              : undefined
+            : this.clampPercent(rawPct);
+        if (usedPct !== undefined) {
+          windows.push({
+            label: "Weekly Credits",
+            usedPercent: usedPct,
+            remainingPercent: 100 - usedPct,
+            resetsAt: endMs,
+          });
+          addedPrimary = true;
+        }
+      }
+      if (!addedPrimary || cfg?.isUnifiedBillingUser === true) {
+        const monthlyRes = await this.fetchImpl(XAI_CLI_BILLING_URL, {
+          method: "GET",
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => null);
+        const mData: any = monthlyRes?.ok ? await monthlyRes.json().catch(() => null) : null;
+        const mCfg = mData?.config;
+        const lim = Number(mCfg?.monthlyLimit?.val);
+        const usedVal = Number(mCfg?.used?.val);
+        if (Number.isFinite(lim) && lim > 0 && Number.isFinite(usedVal) && usedVal >= 0) {
+          const usedPct = this.clampPercent((usedVal / lim) * 100)!;
+          windows = [
+            {
+              label: "Monthly Included",
+              usedPercent: usedPct,
+              remainingPercent: 100 - usedPct,
+              resetsAt: this.parseResetEpochMs(mCfg?.billingPeriodEnd),
+              detail: `${Math.round(usedVal)} / ${Math.round(lim)} used`,
+            },
+          ];
+        }
+      }
+      const onCap = Number(cfg?.onDemandCap?.val);
+      const onUsed = Number(cfg?.onDemandUsed?.val);
+      if (Number.isFinite(onCap) && onCap > 0 && Number.isFinite(onUsed)) {
+        const usedPct = this.clampPercent((onUsed / onCap) * 100)!;
+        windows.push({
+          label: "On-demand",
+          usedPercent: usedPct,
+          remainingPercent: 100 - usedPct,
+          detail: `${onUsed} / ${onCap}`,
+        });
+      }
+    } else if (provider === "kimi-code") {
+      const base = (cred.apiBaseUrl || resolveKimiEndpoints().apiBase).replace(/\/+$/, "");
+      const res = await this.fetchImpl(`${base}/usages`, {
         method: "GET",
         headers: {
-          Authorization: `Bearer ${cred.githubToken}`,
+          ...getKimiCommonHeaders(path.dirname(this.storePath)),
+          Authorization: `Bearer ${cred.accessToken}`,
           Accept: "application/json",
-          "Editor-Version": "vscode/1.100.0",
-          "Editor-Plugin-Version": "copilot-chat/0.26.7",
-          "User-Agent": "GitHubCopilotChat/0.26.7",
         },
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) return cred.quota ?? null;
       const data: any = await res.json().catch(() => ({}));
-      const resetMs = this.parseResetEpochMs(data?.quota_reset_date);
-      const premium = data?.quota_snapshots?.premium_interactions;
-      if (premium && typeof premium.percent_remaining === "number" && !premium.unlimited) {
-        const rem = this.clampPercent(premium.percent_remaining)!;
-        windows.push({
-          label: "Monthly Premium",
-          usedPercent: 100 - rem,
-          remainingPercent: rem,
-          resetsAt: resetMs,
-          detail: typeof premium.remaining === "number" && typeof premium.entitlement === "number"
-            ? `${premium.remaining} / ${premium.entitlement} left`
-            : undefined,
-        });
+      const parseRowPct = (row: any): { usedPct?: number; detail?: string } => {
+        const lim = Number(row?.limit);
+        let used = Number(row?.used);
+        const rem = Number(row?.remaining);
+        if (!Number.isFinite(used) && Number.isFinite(rem) && Number.isFinite(lim)) {
+          used = lim - rem;
+        }
+        if (Number.isFinite(lim) && lim > 0 && Number.isFinite(used)) {
+          return {
+            usedPct: this.clampPercent((used / lim) * 100),
+            detail: `${Math.round(used)} / ${Math.round(lim)}`,
+          };
+        }
+        return {};
+      };
+      if (data?.usage && typeof data.usage === "object") {
+        const parsed = parseRowPct(data.usage);
+        if (parsed.usedPct !== undefined) {
+          windows.push({
+            label: "Weekly",
+            usedPercent: parsed.usedPct,
+            remainingPercent: 100 - parsed.usedPct,
+            resetsAt: this.parseResetEpochMs(data.usage.resetTime ?? data.usage.reset_at),
+            detail: parsed.detail,
+          });
+        }
       }
-      const chat = data?.quota_snapshots?.chat;
-      if (chat && typeof chat.percent_remaining === "number" && !chat.unlimited) {
-        const rem = this.clampPercent(chat.percent_remaining)!;
+      if (Array.isArray(data?.limits)) {
+        for (const item of data.limits) {
+          const detail = item?.detail || item;
+          const win = item?.window || {};
+          const parsed = parseRowPct(detail);
+          if (parsed.usedPct === undefined) continue;
+          const dur = Number(win.duration);
+          const unit = String(win.timeUnit || "").toUpperCase();
+          let label = String(item?.name || item?.title || detail?.name || "Rate Limit").trim();
+          if (Number.isFinite(dur) && dur > 0) {
+            if (unit.includes("MINUTE") && dur >= 60 && dur % 60 === 0) label = `${dur / 60}h Limit`;
+            else if (unit.includes("HOUR")) label = `${dur}h Limit`;
+            else if (unit.includes("DAY")) label = `${dur}d Limit`;
+          }
+          windows.push({
+            label,
+            usedPercent: parsed.usedPct,
+            remainingPercent: 100 - parsed.usedPct,
+            resetsAt: this.parseResetEpochMs(detail?.resetTime ?? detail?.reset_at ?? win?.resetTime),
+            detail: parsed.detail,
+          });
+        }
+      }
+      if (data?.usages && typeof data.usages === "object") {
+        for (const [k, v] of Object.entries<any>(data.usages)) {
+          if (k === "limit_5h" || !v || typeof v !== "object") continue;
+          const ratio = Number(v.used_ratio);
+          if (!Number.isFinite(ratio)) continue;
+          const usedPct = this.clampPercent(ratio * 100)!;
+          windows.push({
+            label: k === "limit_month_total" ? "Monthly Total" : k === "limit_month_code" ? "Monthly Code" : k,
+            usedPercent: usedPct,
+            remainingPercent: 100 - usedPct,
+            resetsAt: this.parseResetEpochMs(v.reset_at ?? v.resetTime),
+          });
+        }
+      }
+    } else if (provider === "zai") {
+      // OMP: Z.AI monitor/usage/quota/limit takes raw `id.secret` key in Authorization (NO Bearer prefix)
+      const res = await this.fetchImpl(`${ZAI_BIZ_BASE}/api/monitor/usage/quota/limit`, {
+        method: "GET",
+        headers: {
+          Authorization: cred.accessToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return cred.quota ?? null;
+      const payload: any = await res.json().catch(() => ({}));
+      if (payload?.success !== true) return cred.quota ?? null;
+      if (typeof payload.data?.level === "string" && payload.data.level) {
+        planType = payload.data.level;
+      }
+      const items: any[] = Array.isArray(payload.data?.limits) ? payload.data.limits : [];
+      for (const item of items) {
+        if (!item?.type) continue;
+        const count = typeof item.number === "number" && item.number > 0 ? item.number : 1;
+        const unitLabel =
+          item.unit === 3
+            ? `${count}h`
+            : item.unit === 4
+              ? `${count}d`
+              : item.unit === 5
+                ? count === 1
+                  ? "Monthly"
+                  : `${count}mo`
+                : item.unit === 6
+                  ? "Weekly"
+                  : "Quota";
+        const currentVal = Number(item.currentValue);
+        const totalLimit = Number(item.usage);
+        const pct = Number(item.percentage);
+        const usedPct =
+          Number.isFinite(currentVal) && Number.isFinite(totalLimit) && totalLimit > 0
+            ? this.clampPercent((currentVal / totalLimit) * 100)
+            : this.clampPercent(pct);
+        if (usedPct === undefined) continue;
+        const kindLabel =
+          item.type === "CREDIT_LIMIT"
+            ? `${unitLabel} Credits`
+            : item.type === "TOKENS_LIMIT"
+              ? `${unitLabel} Tokens`
+              : `${unitLabel} Requests`;
         windows.push({
-          label: "Chat Quota",
-          usedPercent: 100 - rem,
-          remainingPercent: rem,
-          resetsAt: resetMs,
+          label: kindLabel,
+          usedPercent: usedPct,
+          remainingPercent: 100 - usedPct,
+          resetsAt: this.parseResetEpochMs(item.nextResetTime),
+          detail:
+            Number.isFinite(currentVal) && Number.isFinite(totalLimit) && totalLimit > 0
+              ? `${Math.round(currentVal).toLocaleString()} / ${Math.round(totalLimit).toLocaleString()}`
+              : undefined,
         });
-      } else if (chat?.unlimited && windows.length === 0) {
-        windows.push({ label: "Chat Quota", remainingPercent: 100, usedPercent: 0, detail: "Unlimited" });
       }
     } else if (provider === "openrouter") {
+      const headers = { Authorization: `Bearer ${cred.accessToken}`, Accept: "application/json" };
       const res = await this.fetchImpl("https://openrouter.ai/api/v1/auth/key", {
         method: "GET",
-        headers: { Authorization: `Bearer ${cred.accessToken}`, Accept: "application/json" },
+        headers,
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) return cred.quota ?? null;
       const payload: any = await res.json().catch(() => ({}));
       const d = payload?.data;
       if (d && typeof d.limit === "number" && d.limit > 0) {
-        const remUsd = typeof d.limit_remaining === "number" ? d.limit_remaining : Math.max(0, d.limit - (d.usage || 0));
+        const remUsd =
+          typeof d.limit_remaining === "number" ? d.limit_remaining : Math.max(0, d.limit - (d.usage || 0));
         const usedPct = this.clampPercent(((d.limit - remUsd) / d.limit) * 100)!;
         windows.push({
           label: "Credit Limit",
@@ -2281,11 +2959,30 @@ export class OAuthSubscriptionManager {
           remainingPercent: 100 - usedPct,
           detail: `$${remUsd.toFixed(2)} / $${d.limit.toFixed(2)} left`,
         });
-      } else if (d && typeof d.usage === "number") {
-        windows.push({
-          label: "Usage",
-          detail: `$${d.usage.toFixed(4)} used`,
-        });
+      } else {
+        const creditsRes = await this.fetchImpl("https://openrouter.ai/api/v1/credits", {
+          method: "GET",
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => null);
+        const creditsJson: any = creditsRes?.ok ? await creditsRes.json().catch(() => null) : null;
+        const total = Number(creditsJson?.data?.total_credits);
+        const totalUsage = Number(creditsJson?.data?.total_usage);
+        if (Number.isFinite(total) && total > 0 && Number.isFinite(totalUsage)) {
+          const rem = Math.max(0, total - totalUsage);
+          const usedPct = this.clampPercent((totalUsage / total) * 100)!;
+          windows.push({
+            label: "Credits",
+            usedPercent: usedPct,
+            remainingPercent: 100 - usedPct,
+            detail: `$${rem.toFixed(2)} / $${total.toFixed(2)} left`,
+          });
+        } else if (d && typeof d.usage === "number") {
+          windows.push({
+            label: "Usage",
+            detail: `$${d.usage.toFixed(4)} used`,
+          });
+        }
       }
     }
 

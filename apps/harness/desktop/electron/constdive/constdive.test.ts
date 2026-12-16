@@ -24,6 +24,8 @@ test("ConstDiveStore persists config and data atomically", () => {
     assert.equal(defaults.shape, "notch");
     assert.equal(defaults.position, "top_center");
     assert.equal(defaults.detectExternalCodingAgents, false);
+    assert.equal(defaults.tabs.chat, true);
+    assert.equal(defaults.tabs.usage, true);
     assert.equal(defaults.tabs.controls, true);
 
     const updated = mergeConstDiveConfig(defaults, {

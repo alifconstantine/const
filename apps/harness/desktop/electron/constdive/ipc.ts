@@ -26,6 +26,10 @@ import {
   type LiveActivityKind,
   type LockKeysState,
   type MediaState,
+  type NotchAiUsageResponse,
+  type NotchApprovalDecision,
+  type NotchChatBootstrap,
+  type NotchChatSendPayload,
   type NotchNote,
   type NotchSnapshot,
   type PersistedConstDiveData,
@@ -44,9 +48,21 @@ export interface ConstDiveControllerDeps {
   onResolveApproval: (
     conversationId: string,
     approvalId: string,
-    decision: "allow_once" | "deny",
+    decision: NotchApprovalDecision,
+    feedback?: string,
   ) => boolean;
   onFocusConversation: (conversationId: string) => void;
+  onGetAiUsage: (forceRefresh: boolean) => Promise<NotchAiUsageResponse>;
+  onGetChatBootstrap: () => Promise<NotchChatBootstrap>;
+  onChatSend: (payload: NotchChatSendPayload) => Promise<{
+    success: boolean;
+    conversationId?: string;
+    runId?: string;
+    error?: string;
+  }>;
+  onChatAbort: (conversationId: string) => boolean;
+  onChatAnswerQuestion: (toolCallId: string, answer: unknown) => boolean;
+  onBrowseProjectFolder: () => Promise<string | null>;
   onQuitApp: () => void;
 }
 
@@ -160,7 +176,18 @@ export class ConstDiveController {
     this.sensors = new NotchSensorBridge(
       {
         onMedia: (media, trackChanged) => {
-          this.media = media;
+          const sameTrack =
+            !trackChanged &&
+            media.active &&
+            this.media.active &&
+            media.title === this.media.title &&
+            media.sourceApp === this.media.sourceApp;
+          this.media = {
+            ...media,
+            artworkDataUrl:
+              media.artworkDataUrl ||
+              (sameTrack ? this.media.artworkDataUrl : undefined),
+          };
           if (trackChanged && media.active && media.title) {
             this.pushBanner({
               kind: "songs",
@@ -413,6 +440,7 @@ export class ConstDiveController {
       controls: {
         ...this.controls,
         outputDevices: [...this.controls.outputDevices],
+        appSessions: [...this.controls.appSessions],
       },
       codingAgents: this.codingAgents.list(),
       activeBanner: this.activeBanner ? { ...this.activeBanner } : null,
@@ -513,6 +541,36 @@ export class ConstDiveController {
     } else if (action === "toggle_keep_awake") {
       this.controls = { ...this.controls, keepAwake: !this.controls.keepAwake };
       this.emitSnapshot();
+    } else if (
+      action === "set_app_volume" &&
+      target &&
+      typeof value === "number" &&
+      Number.isFinite(value)
+    ) {
+      const pid = Number(target.trim());
+      const pct = Math.max(0, Math.min(100, Math.round(value)));
+      if (Number.isInteger(pid) && pid > 0) {
+        this.controls = {
+          ...this.controls,
+          appSessions: this.controls.appSessions.map((s) =>
+            s.pid === pid
+              ? { ...s, volumePercent: pct, muted: pct > 0 ? false : s.muted }
+              : s,
+          ),
+        };
+        this.emitSnapshot();
+      }
+    } else if (action === "toggle_app_mute" && target) {
+      const pid = Number(target.trim());
+      if (Number.isInteger(pid) && pid > 0) {
+        this.controls = {
+          ...this.controls,
+          appSessions: this.controls.appSessions.map((s) =>
+            s.pid === pid ? { ...s, muted: !s.muted } : s,
+          ),
+        };
+        this.emitSnapshot();
+      }
     }
   }
 
@@ -714,9 +772,15 @@ export class ConstDiveController {
   public respondApproval(
     conversationId: string,
     approvalId: string,
-    decision: "allow_once" | "deny",
+    decision: NotchApprovalDecision,
+    feedback?: string,
   ): boolean {
-    const ok = this.deps.onResolveApproval(conversationId, approvalId, decision);
+    const ok = this.deps.onResolveApproval(
+      conversationId,
+      approvalId,
+      decision,
+      feedback,
+    );
     if (ok) {
       this.codingAgents.clearApproval(conversationId, approvalId);
     }
@@ -736,6 +800,40 @@ export class ConstDiveController {
 
   public refreshSensors(): void {
     this.sensors.refreshAll();
+  }
+
+  public sendToNotch(channel: string, payload?: unknown): void {
+    if (!this.config.enabled) return;
+    this.windowManager.send(channel, payload);
+  }
+
+  public getAiUsage(forceRefresh = false): Promise<NotchAiUsageResponse> {
+    return this.deps.onGetAiUsage(Boolean(forceRefresh));
+  }
+
+  public getChatBootstrap(): Promise<NotchChatBootstrap> {
+    return this.deps.onGetChatBootstrap();
+  }
+
+  public chatSend(payload: NotchChatSendPayload): Promise<{
+    success: boolean;
+    conversationId?: string;
+    runId?: string;
+    error?: string;
+  }> {
+    return this.deps.onChatSend(payload);
+  }
+
+  public chatAbort(conversationId: string): boolean {
+    return this.deps.onChatAbort(conversationId);
+  }
+
+  public chatAnswerQuestion(toolCallId: string, answer: unknown): boolean {
+    return this.deps.onChatAnswerQuestion(toolCallId, answer);
+  }
+
+  public browseProjectFolder(): Promise<string | null> {
+    return this.deps.onBrowseProjectFolder();
   }
 
   public validateSender(event: IpcMainInvokeEvent): boolean {
@@ -935,12 +1033,14 @@ export function registerConstDiveIpc(controller: ConstDiveController): void {
     (payload: {
       conversationId: string;
       approvalId: string;
-      decision: "allow_once" | "deny";
+      decision: NotchApprovalDecision;
+      feedback?: string;
     }) =>
       controller.respondApproval(
         payload.conversationId,
         payload.approvalId,
         payload.decision,
+        payload.feedback,
       ),
   );
   handle("constdive:focus-conversation", (conversationId: string) => {
@@ -955,4 +1055,22 @@ export function registerConstDiveIpc(controller: ConstDiveController): void {
     controller.refreshSensors();
     return true;
   });
+  handle("constdive:get-ai-usage", (forceRefresh?: boolean) =>
+    controller.getAiUsage(Boolean(forceRefresh)),
+  );
+  handle("constdive:chat-bootstrap", () => controller.getChatBootstrap());
+  handle("constdive:chat-send", (payload: NotchChatSendPayload) =>
+    controller.chatSend(payload),
+  );
+  handle("constdive:chat-abort", (conversationId: string) =>
+    controller.chatAbort(conversationId),
+  );
+  handle(
+    "constdive:chat-answer-question",
+    (toolCallId: string, answer: unknown) =>
+      controller.chatAnswerQuestion(toolCallId, answer),
+  );
+  handle("constdive:chat-browse-project", () =>
+    controller.browseProjectFolder(),
+  );
 }

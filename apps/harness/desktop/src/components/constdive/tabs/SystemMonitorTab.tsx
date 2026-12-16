@@ -39,7 +39,7 @@ function Sparkline({
     .join(" ");
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-6 overflow-visible">
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-4 overflow-visible">
       <polyline
         fill="none"
         stroke={stroke}
@@ -79,30 +79,30 @@ export function SystemMonitorTab({
   const memGbTotal = (system.memTotalMb / 1024).toFixed(1);
 
   return (
-    <div className="h-full grid grid-cols-3 grid-rows-2 gap-2.5">
+    <div className="h-full grid grid-cols-3 grid-rows-2 gap-2">
       {/* CPU */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.cpuLabel")}</span>
           <Cpu className={`size-3.5 ${textMuted}`} />
         </div>
-        <div className={`text-lg font-medium tabular-nums ${textPrimary}`}>
+        <div className={`text-base font-medium tabular-nums ${textPrimary}`}>
           {Math.round(system.cpuPercent)}%
         </div>
         <Sparkline values={system.cpuHistory} stroke="#0066ff" />
       </div>
 
       {/* Memory */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.memoryLabel")}</span>
           <MemoryStick className={`size-3.5 ${textMuted}`} />
         </div>
         <div>
-          <div className={`text-lg font-medium tabular-nums ${textPrimary}`}>
+          <div className={`text-base font-medium tabular-nums ${textPrimary}`}>
             {Math.round(system.memPercent)}%
           </div>
-          <div className={`text-[11px] tabular-nums ${textMuted}`}>
+          <div className={`text-[10px] tabular-nums ${textMuted}`}>
             {memGbUsed} / {memGbTotal} GB
           </div>
         </div>
@@ -113,15 +113,15 @@ export function SystemMonitorTab({
       </div>
 
       {/* Battery */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.batteryLabel")}</span>
           <Battery className={`size-3.5 ${textMuted}`} />
         </div>
-        <div className={`text-lg font-medium tabular-nums ${textPrimary}`}>
+        <div className={`text-base font-medium tabular-nums ${textPrimary}`}>
           {power.present ? `${power.percent}%` : t("constDive.desktopPower")}
         </div>
-        <div className={`text-[11px] ${textMuted}`}>
+        <div className={`text-[10px] ${textMuted}`}>
           {power.present
             ? power.charging
               ? t("constDive.chargingStatus")
@@ -133,12 +133,12 @@ export function SystemMonitorTab({
       </div>
 
       {/* Disk */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.diskLabel")}</span>
           <HardDrive className={`size-3.5 ${textMuted}`} />
         </div>
-        <div className={`text-lg font-medium tabular-nums ${textPrimary}`}>
+        <div className={`text-base font-medium tabular-nums ${textPrimary}`}>
           {Math.round(system.diskUsedPercent)}%
         </div>
         <div
@@ -154,12 +154,12 @@ export function SystemMonitorTab({
       </div>
 
       {/* Network */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.networkLabel")}</span>
           <Wifi className={`size-3.5 ${textMuted}`} />
         </div>
-        <div className={`text-xs tabular-nums ${textPrimary} space-y-0.5`}>
+        <div className={`text-[11px] tabular-nums ${textPrimary}`}>
           <div>↓ {formatKbps(system.netRxKbps)}</div>
           <div className={textMuted}>↑ {formatKbps(system.netTxKbps)}</div>
         </div>
@@ -167,15 +167,15 @@ export function SystemMonitorTab({
       </div>
 
       {/* Uptime */}
-      <div className={`rounded-2xl ${tileBg} p-3 flex flex-col justify-between`}>
+      <div className={`rounded-2xl ${tileBg} p-2.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between">
           <span className={`text-xs ${textMuted}`}>{t("constDive.uptimeLabel")}</span>
           <Activity className={`size-3.5 ${textMuted}`} />
         </div>
-        <div className={`text-lg font-medium tabular-nums ${textPrimary}`}>
+        <div className={`text-base font-medium tabular-nums ${textPrimary}`}>
           {formatUptime(system.uptimeSecs)}
         </div>
-        <div className={`text-[11px] ${textMuted}`}>Const Studio</div>
+        <div className={`text-[10px] ${textMuted}`}>Const Studio</div>
       </div>
     </div>
   );

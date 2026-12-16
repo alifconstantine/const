@@ -663,13 +663,32 @@ export function createDesktopBridge(
       respondApproval: (payload: {
         conversationId: string;
         approvalId: string;
-        decision: "allow_once" | "deny";
+        decision: "allow_once" | "full_access" | "deny";
+        feedback?: string;
       }) => ipcRenderer.invoke("constdive:respond-approval", payload),
       focusConversation: (conversationId: string) =>
         ipcRenderer.invoke("constdive:focus-conversation", conversationId),
       openOsSettings: (target: "wifi" | "bluetooth") =>
         ipcRenderer.invoke("constdive:open-os-settings", target),
       refreshSensors: () => ipcRenderer.invoke("constdive:refresh-sensors"),
+      getAiUsage: (forceRefresh?: boolean) =>
+        ipcRenderer.invoke("constdive:get-ai-usage", Boolean(forceRefresh)),
+      getChatBootstrap: () => ipcRenderer.invoke("constdive:chat-bootstrap"),
+      chatSend: (
+        payload: import("../../electron/constdive/types").NotchChatSendPayload,
+      ) => ipcRenderer.invoke("constdive:chat-send", payload),
+      chatAbort: (conversationId: string) =>
+        ipcRenderer.invoke("constdive:chat-abort", conversationId),
+      chatAnswerQuestion: (toolCallId: string, answer: unknown) =>
+        ipcRenderer.invoke("constdive:chat-answer-question", toolCallId, answer),
+      chatBrowseProject: () =>
+        ipcRenderer.invoke("constdive:chat-browse-project"),
+      onAiUsageUpdated: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on("constdive:ai-usage-updated", handler);
+        return () =>
+          ipcRenderer.removeListener("constdive:ai-usage-updated", handler);
+      },
       onSnapshot: (
         callback: (
           snapshot: import("../../electron/constdive/types").NotchSnapshot,

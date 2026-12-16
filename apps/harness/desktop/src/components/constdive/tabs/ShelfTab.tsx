@@ -35,7 +35,7 @@ export function ShelfTab({
     : "bg-[#f1f1f3] hover:bg-[#e5e5e8] text-[#161616]";
 
   return (
-    <div className={`h-full rounded-2xl ${cardBg} p-3 flex flex-col gap-2.5`}>
+    <div className={`h-full rounded-2xl ${cardBg} p-2.5 flex flex-col gap-2`}>
       <div className="flex items-center justify-between gap-2 shrink-0">
         <span className={`text-xs ${textMuted}`}>
           {t("constDive.shelfDropHint")}
@@ -62,7 +62,7 @@ export function ShelfTab({
       >
         {items.length === 0 ? (
           <div
-            className={`h-44 rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center px-4 ${
+            className={`h-28 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1.5 text-center px-4 ${
               dark ? "border-[#383838] text-[#969696]" : "border-[#dedee2] text-[#737373]"
             }`}
           >

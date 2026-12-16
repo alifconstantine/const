@@ -374,20 +374,44 @@ export function LiveActivityStrip({
             <img
               src={snapshot.media.artworkDataUrl}
               alt=""
-              className="size-5 rounded-md object-cover shrink-0"
+              className="size-5 rounded-[5px] object-cover shrink-0 shadow-xs"
             />
           ) : (
-            <Music2 className="size-3.5 text-[#0066ff] shrink-0" />
+            <span
+              className={`size-5 rounded-[5px] flex items-center justify-center shrink-0 ${
+                dark ? "bg-[#2b2b2b]" : "bg-[#e5e5e8]"
+              }`}
+            >
+              <Music2 className={`size-3 ${textMuted}`} />
+            </span>
           )}
           <span className={`text-xs font-medium truncate ${textPrimary}`}>
             {snapshot.media.title || snapshot.media.sourceApp}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <span className="flex items-end gap-0.5 h-3" aria-hidden="true">
-            <span className="w-0.5 h-2 bg-[#0066ff] rounded-full animate-pulse" />
-            <span className="w-0.5 h-3 bg-[#0066ff] rounded-full animate-pulse" />
-            <span className="w-0.5 h-1.5 bg-[#0066ff] rounded-full animate-pulse" />
+          <span className="flex items-end gap-[2px] h-3" aria-hidden="true">
+            {[
+              { dur: "0.68s", delay: "0s", h: "h-2" },
+              { dur: "0.52s", delay: "0.14s", h: "h-3" },
+              { dur: "0.80s", delay: "0.28s", h: "h-1.5" },
+              { dur: "0.60s", delay: "0.08s", h: "h-2.5" },
+            ].map((bar, idx) => (
+              <span
+                key={idx}
+                className={`w-[2px] ${bar.h} bg-[#0066ff] rounded-full ${
+                  config.reduceMotion ? "" : "constdive-eq-bar"
+                }`}
+                style={
+                  config.reduceMotion
+                    ? undefined
+                    : ({
+                        "--eq-dur": bar.dur,
+                        "--eq-delay": bar.delay,
+                      } as React.CSSProperties)
+                }
+              />
+            ))}
           </span>
         </div>
       </button>

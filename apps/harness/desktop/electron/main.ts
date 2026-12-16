@@ -71,6 +71,7 @@ import { agentDesktopController as computerController } from "./computer/agent-d
 import {
   OAuthSubscriptionManager,
   SUBSCRIPTION_PROVIDERS,
+  getKimiCommonHeaders,
   type SubscriptionProviderId,
   type ProviderQuotaSnapshot,
   type RateLimitWindow,
@@ -254,6 +255,7 @@ function recordConstRouterRateLimitHeaders(rawHeaders: Record<string, string>): 
       updatedAt: Date.now(),
     };
     hubStatusBridge?.recordQuota(constRouterQuotaSnapshot);
+    constDiveController?.sendToNotch("constdive:ai-usage-updated", true);
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.isDestroyed()) {
         sendDesktopEvent(w.webContents, "oauth:rate-limits-updated", constRouterQuotaSnapshot);
@@ -1190,6 +1192,7 @@ interface ResolvedLlmRoute {
   authType: "router" | "oauth" | "api_key";
   providerId: string;
   subscriptionProviderId?: SubscriptionProviderId;
+  providerHeaders?: Record<string, string>;
   accountId?: string;
   projectId?: string;
   contextWindow?: number;
@@ -1224,15 +1227,23 @@ async function resolveLlmExecutionRoute(
       );
     }
     const preset = oauthSubscriptionManager.getCachedModels(subId).find((m) => m.id === wireModel);
+    const isGoogleGemini = subId === "google-gemini-cli";
+    const isLegacyGoogleCli = isGoogleGemini && (cred.authMode === "cloudcode-pa" || Boolean(cred.projectId));
+    const isGoogleAiStudioKey = isGoogleGemini && !isLegacyGoogleCli;
     return {
       wireModel,
       displayModelId: `sub:${subId}/${wireModel}`,
-      baseUrl: cred.apiBaseUrl || meta.baseUrl,
+      baseUrl: isLegacyGoogleCli
+        ? "https://cloudcode-pa.googleapis.com"
+        : isGoogleAiStudioKey
+          ? cred.apiBaseUrl || "https://generativelanguage.googleapis.com/v1beta"
+          : cred.apiBaseUrl || meta.baseUrl,
       apiKey: cred.accessToken,
-      protocol: meta.protocol,
-      authType: "oauth",
+      protocol: isLegacyGoogleCli ? "google-gemini-cli" : isGoogleAiStudioKey ? "google-gemini" : meta.protocol,
+      authType: isGoogleAiStudioKey ? "api_key" : "oauth",
       providerId: subId,
       subscriptionProviderId: subId,
+      providerHeaders: subId === "kimi-code" ? getKimiCommonHeaders(harnessHomeDir) : undefined,
       accountId: cred.accountId,
       projectId: cred.projectId,
       contextWindow: parseNumericTokenSpec(preset?.contextWindow),
@@ -1761,6 +1772,7 @@ async function resolveLlmExecutionRoute(
             messages: [{ role: "user", content: userPrompt }],
             tools: [],
             maxTokens: 2500,
+            providerHeaders: route.providerHeaders,
             providerAccountId: route.accountId,
             providerProjectId: route.projectId,
             providerAuthType: route.authType,
@@ -1855,6 +1867,7 @@ async function resolveLlmExecutionRoute(
 
   handleDesktopIpc("hub:sync-account", async (_event, update: HubAccountUpdate) => {
     hubStatusBridge?.syncAccount(update);
+    constDiveController?.sendToNotch("constdive:ai-usage-updated", true);
     return true;
   });
 
@@ -2083,7 +2096,7 @@ async function resolveLlmExecutionRoute(
     }
   });
 
-  handleDesktopIpc("agent:get-models", async () => {
+  const listAvailableModels = async () => {
     const config = loadUserConfig();
     const provCfg = config.providers["const"] || config.providers["const-engine"];
     const routerBaseUrl = (provCfg?.baseUrl || "https://router.const.web.id/v1").replace(/\/+$/, "");
@@ -2249,7 +2262,9 @@ async function resolveLlmExecutionRoute(
       combined.push(item);
     }
     return uniqueModelsById(combined);
-  });
+  };
+
+  handleDesktopIpc("agent:get-models", async () => listAvailableModels());
 
   // Dedicated lightweight title generation that never conflicts with activeAgent
   handleDesktopIpc(
@@ -2279,6 +2294,7 @@ async function resolveLlmExecutionRoute(
           ],
           tools: [],
           maxTokens: 128,
+          providerHeaders: route.providerHeaders,
           providerAccountId: route.accountId,
           providerProjectId: route.projectId,
           providerAuthType: route.authType,
@@ -2589,6 +2605,7 @@ async function resolveLlmExecutionRoute(
     if (win && !win.isDestroyed()) {
       sendDesktopEvent(win.webContents, "agent:session-ended", session.result);
     }
+    constDiveController?.sendToNotch("agent:session-ended", session.result);
     remoteDaemon.broadcast({
       type: "agent:session-ended",
       ...session.result,
@@ -2664,6 +2681,7 @@ async function resolveLlmExecutionRoute(
         contextWindow?: number;
         sessionKind?: "main" | "companion";
         parentConversationId?: string;
+        syncRemoteMessages?: any[];
       }
     ) => {
       const config = loadUserConfig();
@@ -2736,6 +2754,7 @@ async function resolveLlmExecutionRoute(
         apiKey,
         model,
         providerProtocol: route.protocol,
+        providerHeaders: route.providerHeaders,
         providerAccountId: route.accountId,
         providerProjectId: route.projectId,
         providerAuthType: route.authType,
@@ -2744,6 +2763,7 @@ async function resolveLlmExecutionRoute(
             const snap = oauthSubscriptionManager.recordRateLimitHeaders(route.subscriptionProviderId, headers);
             if (snap) {
               hubStatusBridge?.recordQuota(snap);
+              constDiveController?.sendToNotch("oauth:rate-limits-updated", snap);
               for (const w of BrowserWindow.getAllWindows()) {
                 if (!w.isDestroyed()) sendDesktopEvent(w.webContents, "oauth:rate-limits-updated", snap);
               }
@@ -2786,10 +2806,18 @@ async function resolveLlmExecutionRoute(
                 questions,
               });
             }
+            constDiveController?.sendToNotch("agent:stream-event", {
+              type: "ask_question",
+              conversationId: convoId,
+              runId,
+              toolCallId,
+              questions,
+            });
           }).finally(() => {
             const live = remoteLive.get(convoId);
             if (live) delete live.questions;
             if (win && !win.isDestroyed()) sendDesktopEvent(win.webContents, "agent:stream-event", { type: "question_resolved", toolCallId, conversationId: convoId, runId });
+            constDiveController?.sendToNotch("agent:stream-event", { type: "question_resolved", toolCallId, conversationId: convoId, runId });
           });
         },
         browserHandler: async (toolName, args, context) => {
@@ -2843,12 +2871,21 @@ async function resolveLlmExecutionRoute(
       if (win && !win.isDestroyed()) {
         sendDesktopEvent(win.webContents, "agent:session-started", { conversationId: convoId, runId, startedAt: agentSession.startedAt });
       }
+      if (payload.syncRemoteMessages && win && !win.isDestroyed()) {
+        sendDesktopEvent(win.webContents, "conversations:changed", {
+          conversationId: convoId,
+          remoteMessages: payload.syncRemoteMessages,
+        });
+      }
+      constDiveController?.sendToNotch("agent:session-started", { conversationId: convoId, runId, startedAt: agentSession.startedAt });
 
       const streamBatcher = createStreamBatcher((agentEvent) => {
         if (!activeSessions.owns(convoId, runId)) return false;
         const live = remoteLive.get(convoId);
         if (live) updateRemoteSessionState(live, agentEvent);
-        if (win && !win.isDestroyed()) sendDesktopEvent(win.webContents, "agent:stream-event", { ...agentEvent, conversationId: convoId, runId, remoteSequence: live?.revision });
+        const payloadEvent = { ...agentEvent, conversationId: convoId, runId, remoteSequence: live?.revision };
+        if (win && !win.isDestroyed()) sendDesktopEvent(win.webContents, "agent:stream-event", payloadEvent);
+        constDiveController?.sendToNotch("agent:stream-event", payloadEvent);
         return true;
       }, () => rendererBatchIntervalMs);
       const eventForwarder = createAgentEventForwarder((agentEvent) => {
@@ -2956,6 +2993,7 @@ async function resolveLlmExecutionRoute(
               if (win && !win.isDestroyed()) {
                 sendDesktopEvent(win.webContents, "conversations:changed", { conversationId: convoId });
               }
+              constDiveController?.sendToNotch("conversations:changed", { conversationId: convoId });
             }
           } catch (dbErr) {
             console.warn("[Electron Main] Failed to auto-save conversation to database:", dbErr);
@@ -3322,6 +3360,7 @@ async function resolveLlmExecutionRoute(
 
   const broadcastLocalConversationChange = (event: Electron.IpcMainInvokeEvent, conversationId?: string) => {
     if (!(event as any).remoteRequestId) remoteDaemon.broadcast({ type: "desktop:event", channel: "conversations:changed", args: [{ conversationId }] });
+    constDiveController?.sendToNotch("conversations:changed", { conversationId });
   };
 
   handleDesktopIpc("conversations:update-ui", async (event, id: string, patch: import("../src/lib/conversation-store").ConversationUiPatch) => {
@@ -3334,7 +3373,12 @@ async function resolveLlmExecutionRoute(
   handleDesktopIpc("conversations:save", async (event, convo: ConversationRecord) => {
     const stored = conversationDb.getConversation(convo.id);
     const live = remoteLive.get(convo.id);
-    if (live) convo = { ...convo, messages: mergeCanonicalTodoState(convo.messages, live.messages) };
+    if (live) {
+      const mergedMessages = selectAgentAutosaveMessages(convo.messages || [], live.messages);
+      convo = { ...convo, messages: mergeCanonicalTodoState(mergedMessages, live.messages) };
+    } else if (stored?.messages?.length && (!Array.isArray(convo.messages) || convo.messages.length === 0)) {
+      convo = { ...convo, messages: stored.messages };
+    }
     // Full saves can originate from stale renderer caches. UI state has its own
     // atomic update path and must not roll back when a checkpoint is persisted.
     conversationDb.saveConversation(stored ? { ...convo, rightPaneState: stored.rightPaneState, sideConversations: stored.sideConversations } : convo);
@@ -4202,15 +4246,32 @@ async function resolveLlmExecutionRoute(
     harnessHomeDir,
     getMainWindow: () => win,
     getInitialLanguage: () => loadUserConfig().language || "en",
-    onResolveApproval: (conversationId, approvalId, decision) => {
+    onResolveApproval: (conversationId, approvalId, decision, feedback) => {
       const session = activeSessions.get(conversationId);
       if (session?.agent && typeof session.agent.resolveApproval === "function") {
-        return Boolean(
+        const ok = Boolean(
           session.agent.resolveApproval(approvalId, {
             approvalId,
             decision,
+            ...(feedback ? { feedback } : {}),
           }),
         );
+        if (ok && decision === "full_access") {
+          try {
+            if (typeof session.agent.updateMode === "function") {
+              session.agent.updateMode("full_access");
+            }
+            const stored = conversationDb.getConversation(conversationId);
+            if (stored) {
+              conversationDb.saveConversation({
+                ...stored,
+                mode: "full_access",
+                updatedAt: Date.now(),
+              });
+            }
+          } catch {}
+        }
+        return ok;
       }
       return false;
     },
@@ -4218,6 +4279,241 @@ async function resolveLlmExecutionRoute(
       if (win && !win.isDestroyed()) {
         sendDesktopEvent(win.webContents, "constdive:focus-conversation-ui", conversationId);
       }
+    },
+    onGetAiUsage: async (forceRefresh) => {
+      const hubSnap = hubStatusBridge?.getSnapshot();
+      const constEntry = {
+        id: "const-router",
+        name: "Const Harness",
+        shortName: "Const",
+        connected: Boolean(hubSnap?.loggedIn || lastAuthToken),
+        email: hubSnap?.account?.email,
+        availableUsd: hubSnap?.credits?.availableUsd,
+        windows: constRouterQuotaSnapshot?.windows || [],
+        updatedAt: hubSnap?.credits?.updatedAt || constRouterQuotaSnapshot?.updatedAt,
+      };
+      const subProviders = oauthSubscriptionManager.listProviders();
+      const subResults = await Promise.allSettled(
+        subProviders.map(async (p) => {
+          const quota = p.status.connected
+            ? await oauthSubscriptionManager.getRateLimits(p.id, forceRefresh).catch(() => p.status.quota ?? null)
+            : null;
+          return {
+            id: p.id,
+            name: p.name,
+            shortName: p.shortName,
+            connected: p.status.connected,
+            email: p.status.email,
+            planType: quota?.planType || p.status.planType,
+            windows: quota?.windows || p.status.quota?.windows || [],
+            updatedAt: quota?.updatedAt || p.status.quota?.updatedAt,
+          };
+        }),
+      );
+      const oauthEntries = subResults.map((res, idx) =>
+        res.status === "fulfilled"
+          ? res.value
+          : {
+              id: subProviders[idx]!.id,
+              name: subProviders[idx]!.name,
+              shortName: subProviders[idx]!.shortName,
+              connected: subProviders[idx]!.status.connected,
+              email: subProviders[idx]!.status.email,
+              planType: subProviders[idx]!.status.planType,
+              windows: subProviders[idx]!.status.quota?.windows || [],
+              updatedAt: subProviders[idx]!.status.quota?.updatedAt,
+            },
+      );
+      return {
+        providers: [constEntry, ...oauthEntries],
+        fetchedAt: Date.now(),
+      };
+    },
+    onGetChatBootstrap: async () => {
+      const cfg = loadUserConfig();
+      const convos = conversationDb.listConversations(false);
+      const projectSet = new Set<string>(["Outside Project"]);
+      for (const c of convos) {
+        if (c.project && c.project !== "Outside Project" && fs.existsSync(c.project)) {
+          projectSet.add(c.project);
+        }
+      }
+      const models = (await listAvailableModels()).map((m: any) => ({
+        id: m.id,
+        displayName: m.displayName || m.name || m.id,
+        provider: m.provider,
+        providerName: m.providerName,
+        supportsThinking: Boolean(m.supportsThinking),
+        thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : undefined,
+        defaultThinkingLevel: typeof m.defaultThinkingLevel === "string" ? m.defaultThinkingLevel : undefined,
+        inputTypes: Array.isArray(m.inputTypes) ? m.inputTypes : undefined,
+      }));
+      return {
+        projects: Array.from(projectSet),
+        activeProject: convos[0]?.project || "Outside Project",
+        models,
+        activeModel: cfg.activeModel || DEFAULT_ROUTER_MODEL_ID,
+        defaultPermission: (cfg.defaultPermission as any) || "ask_before_changes",
+        recentConversations: convos.slice(0, 8).map((c) => ({
+          id: c.id,
+          title: c.title || "Untitled",
+          project: c.project || "Outside Project",
+          model: c.model,
+          mode: (c.mode as any) || "ask_before_changes",
+          updatedAt: c.updatedAt,
+        })),
+      };
+    },
+    onChatSend: async (payload) => {
+      const text = (payload.prompt || "").trim();
+      const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
+      if (!text && attachments.length === 0) {
+        return { success: false, error: "Message cannot be empty." };
+      }
+      const convoId =
+        payload.conversationId?.trim() ||
+        `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const existing = conversationDb.getConversation(convoId);
+      const cfg = loadUserConfig();
+      const workspacePath = payload.project || existing?.project || "Outside Project";
+      const chosenModel = payload.model || existing?.model || cfg.activeModel || DEFAULT_ROUTER_MODEL_ID;
+      const permissionMode = (payload.mode || existing?.mode || cfg.defaultPermission || "ask_before_changes") as
+        | "request_review"
+        | "ask_before_changes"
+        | "full_access";
+      const priorMessages =
+        typeof payload.editFromIndex === "number" && payload.editFromIndex >= 0
+          ? (existing?.messages || []).slice(0, payload.editFromIndex)
+          : existing?.messages || [];
+      const userMsg: any = {
+        id: `msg_${Date.now()}`,
+        role: "user",
+        content: text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        timestamp: Date.now(),
+      };
+      const messages = [...priorMessages, userMsg] as AgentMessage[];
+      conversationDb.saveConversation({
+        ...existing,
+        id: convoId,
+        title:
+          existing?.title && existing.title !== "New Task"
+            ? existing.title
+            : (text || attachments[0]?.name || "New Task").slice(0, 72),
+        project: workspacePath,
+        createdAt: existing?.createdAt || Date.now(),
+        updatedAt: Date.now(),
+        messages,
+        model: chosenModel,
+        mode: permissionMode,
+      });
+      constDiveController?.sendToNotch("conversations:changed", { conversationId: convoId });
+
+      // Format multimodal attachment context for runAgent while keeping saved conversation clean
+      const hasImageAttachment = messages.some(
+        (m: any) =>
+          m?.role === "user" &&
+          Array.isArray(m?.attachments) &&
+          m.attachments.some((att: any) => att?.type === "image"),
+      );
+      const modelMeta = hasImageAttachment
+        ? ((await listAvailableModels()).find((m: any) => m.id === chosenModel) as any)
+        : undefined;
+      const supportsImage = !modelMeta?.inputTypes || modelMeta.inputTypes.includes("image");
+      const runMessages = messages.map((m: any) => {
+        if (m?.role !== "user" || !Array.isArray(m?.attachments) || m.attachments.length === 0) {
+          return m;
+        }
+        const attLines = m.attachments.map((att: any) => {
+          const pInfo = att.path ? ` [Path: ${att.path}]` : "";
+          const pgInfo = att.pages ? ` [${att.pages} pages]` : "";
+          return `- ${String(att.type || "file").toUpperCase()}: "${att.name}"${pgInfo}${pInfo}`;
+        });
+        let fullText = String(m.content || "").trim() || "Please analyze the attached file(s).";
+        fullText = `${fullText}\n\n[Attached media / Lampiran media:\n${attLines.join("\n")}]`;
+        for (const att of m.attachments) {
+          if (typeof att?.textContent === "string" && att.textContent.trim()) {
+            const label = att.type === "audio" ? "AUDIO TRANSCRIPT" : "DOCUMENT ATTACHMENT";
+            fullText += `\n\n--- ${label}: "${att.name}"${att.path ? ` (Path: ${att.path})` : ""} ---\n${att.textContent.trim()}\n--- END ATTACHMENT: "${att.name}" ---`;
+          }
+        }
+        const imageParts: Array<{ type: "image_url"; image_url: { url: string } }> = [];
+        if (supportsImage) {
+          for (const att of m.attachments) {
+            if (att?.type === "image" && typeof att.base64 === "string" && att.base64.startsWith("data:")) {
+              imageParts.push({ type: "image_url", image_url: { url: att.base64 } });
+            }
+          }
+        }
+        if (imageParts.length > 0) {
+          return {
+            ...m,
+            content: [{ type: "text", text: fullText }, ...imageParts],
+          };
+        }
+        return { ...m, content: fullText };
+      }) as AgentMessage[];
+
+      void runAgent({
+        messages: runMessages,
+        conversationId: convoId,
+        model: chosenModel,
+        workspacePath,
+        mode: permissionMode,
+        runIntent: payload.runIntent || "default",
+        thinkingLevel: payload.thinkingLevel,
+        authToken: lastAuthToken || undefined,
+        syncRemoteMessages: messages,
+      }).catch((err) => {
+        console.warn("[ConstDive Chat] runAgent failed:", err);
+      });
+      return {
+        success: true,
+        conversationId: convoId,
+        runId: activeSessions.get(convoId)?.runId,
+      };
+    },
+    onChatAbort: (conversationId) => {
+      const safeId = conversationId?.trim();
+      if (!safeId) return false;
+      pendingStarts.get(safeId)?.controller.abort();
+      pendingStarts.delete(safeId);
+      try {
+        for (const t of globalTaskManager.listTasks(safeId)) {
+          if (t.status === "running") globalTaskManager.killTask(t.id, safeId);
+        }
+        globalSubAgentManager.killAllRunningSubAgents((id) => {
+          const agent = globalSubAgentManager.getSubAgent(id, safeId);
+          const ev = { type: "subagent_killed", conversationId: agent?.conversationId || safeId, agentId: id, agent };
+          if (win && !win.isDestroyed()) sendDesktopEvent(win.webContents, "agent:stream-event", ev);
+          constDiveController?.sendToNotch("agent:stream-event", ev);
+        }, safeId);
+      } catch {}
+      const session = activeSessions.get(safeId);
+      if (session) {
+        session.agent.abort("user");
+        for (const [id, q] of pendingQuestions) {
+          if (q.runId !== session.runId) continue;
+          pendingQuestions.delete(id);
+          q.resolve({ status: "cancelled", error: "User cancelled agent execution." });
+        }
+      }
+      return true;
+    },
+    onChatAnswerQuestion: (toolCallId, answer) => {
+      const q = pendingQuestions.get(toolCallId);
+      if (!q) return false;
+      pendingQuestions.delete(toolCallId);
+      q.resolve(answer);
+      return true;
+    },
+    onBrowseProjectFolder: async () => {
+      const targetWin = win && !win.isDestroyed() ? win : undefined;
+      const result = targetWin
+        ? await dialog.showOpenDialog(targetWin, { properties: ["openDirectory"] })
+        : await dialog.showOpenDialog({ properties: ["openDirectory"] });
+      if (result.canceled || !result.filePaths[0]) return null;
+      return result.filePaths[0];
     },
     onQuitApp: () => {
       isQuitting = true;
@@ -4233,36 +4529,7 @@ async function resolveLlmExecutionRoute(
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      constDiveController = new ConstDiveController({
-    harnessHomeDir,
-    getMainWindow: () => win,
-    getInitialLanguage: () => loadUserConfig().language || "en",
-    onResolveApproval: (conversationId, approvalId, decision) => {
-      const session = activeSessions.get(conversationId);
-      if (session?.agent && typeof session.agent.resolveApproval === "function") {
-        return Boolean(
-          session.agent.resolveApproval(approvalId, {
-            approvalId,
-            decision,
-          }),
-        );
-      }
-      return false;
-    },
-    onFocusConversation: (conversationId) => {
-      if (win && !win.isDestroyed()) {
-        sendDesktopEvent(win.webContents, "constdive:focus-conversation-ui", conversationId);
-      }
-    },
-    onQuitApp: () => {
-      isQuitting = true;
-      app.quit();
-    },
-  });
-  registerConstDiveIpc(constDiveController);
-  constDiveController.init();
-
-  createWindow();
+      createWindow();
       restoreSavedRemoteSession();
     }
   });

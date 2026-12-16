@@ -447,17 +447,17 @@ export function SubscriptionProvidersPanel({
       };
     }
     const unsub = api.onLoginProgress((progress: LoginProgressState) => {
+      if (progress.status === "error" || progress.status === "cancelled") {
+        setActiveLogin((curr) =>
+          curr?.provider === progress.provider ? null : curr,
+        );
+        return;
+      }
       setActiveLogin(progress);
-      if (
-        progress.status === "connected" ||
-        progress.status === "error" ||
-        progress.status === "cancelled"
-      ) {
-        if (progress.status === "connected") {
-          void loadProviders();
-          setExpandedOAuthId(progress.provider);
-          void handleFetchOAuthModels(progress.provider, { silent: true });
-        }
+      if (progress.status === "connected") {
+        void loadProviders();
+        setExpandedOAuthId(progress.provider);
+        void handleFetchOAuthModels(progress.provider, { silent: true });
         setTimeout(() => {
           setActiveLogin((curr) =>
             curr?.provider === progress.provider && curr.status === progress.status ? null : curr,
@@ -902,7 +902,8 @@ export function SubscriptionProvidersPanel({
           const isLoggingIn =
             activeLogin?.provider === provider.id &&
             activeLogin.status !== "connected" &&
-            activeLogin.status !== "cancelled";
+            activeLogin.status !== "cancelled" &&
+            activeLogin.status !== "error";
           const isExpanded = isConnected && expandedOAuthId === provider.id;
           const isFetching = Boolean(fetchingOAuthIds[provider.id]);
           const fetchError = oauthErrors[provider.id];
@@ -1101,7 +1102,10 @@ export function SubscriptionProvidersPanel({
                             }
                             className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground hover:text-foreground underline underline-offset-2 cursor-pointer"
                           >
-                            Open authorization page again <ExternalLink className="w-3 h-3" />
+                            {provider.id === "google-gemini-cli"
+                              ? "Open Google AI Studio"
+                              : "Open authorization page again"}{" "}
+                            <ExternalLink className="w-3 h-3" />
                           </button>
                         )}
                         <div className="flex items-center gap-2">
@@ -1112,7 +1116,15 @@ export function SubscriptionProvidersPanel({
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleSubmitManualCode(provider.id);
                             }}
-                            placeholder="Paste callback URL or authorization code if redirect didn't return automatically..."
+                            placeholder={
+                              provider.id === "google-gemini-cli"
+                                ? "Paste your Gemini API key (AIza...) from Google AI Studio..."
+                                : provider.id === "zai"
+                                  ? "Paste zcode:// callback URL, code, or Z.AI id.secret API key..."
+                                  : provider.id === "openrouter"
+                                    ? "Paste callback URL, code, or sk-or-... API key..."
+                                    : "Paste callback URL or authorization code if redirect didn't return automatically..."
+                            }
                             className="flex-1 h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-mono text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-foreground/40"
                           />
                           <button

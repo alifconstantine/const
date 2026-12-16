@@ -11,7 +11,7 @@ import { loadWindowBranding } from "../window-branding";
 import type { ConstDiveConfig, NotchPosition } from "./types";
 
 export const NOTCH_WINDOW_WIDTH = 700;
-export const NOTCH_WINDOW_HEIGHT = 430;
+export const NOTCH_WINDOW_HEIGHT = 540;
 
 export function computeNotchWindowBounds(
   workDisplayBounds: { x: number; y: number; width: number; height: number },
@@ -196,7 +196,6 @@ export class NotchWindowManager {
     try {
       notchWin.setAlwaysOnTop(true, "screen-saver");
       notchWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
-      notchWin.setContentProtection(true);
       notchWin.setIgnoreMouseEvents(true, { forward: true });
     } catch {
       // Non-fatal on platforms with restricted window flags

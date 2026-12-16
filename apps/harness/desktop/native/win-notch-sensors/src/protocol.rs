@@ -115,6 +115,14 @@ pub struct AudioOutputDeviceInfo {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppAudioSessionInfo {
+    pub pid: u32,
+    pub name: String,
+    pub volume_percent: u8,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlsPayload {
     pub volume_supported: bool,
     pub volume_percent: u8,
@@ -122,6 +130,8 @@ pub struct ControlsPayload {
     pub mic_mute_supported: bool,
     pub mic_muted: bool,
     pub output_devices: Vec<AudioOutputDeviceInfo>,
+    #[serde(default)]
+    pub app_sessions: Vec<AppAudioSessionInfo>,
     pub brightness_supported: bool,
     pub brightness_percent: Option<u8>,
     pub wifi_available: bool,
@@ -178,6 +188,12 @@ mod tests {
                 id: "out-1".into(),
                 name: "Speakers".into(),
                 is_default: true,
+            }],
+            app_sessions: vec![AppAudioSessionInfo {
+                pid: 4242,
+                name: "Spotify".into(),
+                volume_percent: 80,
+                muted: false,
             }],
             brightness_supported: false,
             brightness_percent: None,

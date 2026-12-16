@@ -15,6 +15,8 @@ const MODULE_ROWS: ReadonlyArray<{
   id: NotchTabId;
   labelKey: string;
 }> = [
+  { id: "chat", labelKey: "constDive.tabChat" },
+  { id: "usage", labelKey: "constDive.tabUsage" },
   { id: "controls", labelKey: "constDive.tabControls" },
   { id: "media", labelKey: "constDive.tabMedia" },
   { id: "system", labelKey: "constDive.tabSystem" },

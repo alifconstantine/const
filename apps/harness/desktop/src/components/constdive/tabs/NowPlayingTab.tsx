@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Music2,
   Pause,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import type { MediaState } from "../../../../electron/constdive/types";
 import { useTranslation } from "../../../lib/i18n";
+import { StudioSlider } from "../StudioSlider";
 
 function formatDuration(secs: number): string {
   const s = Math.max(0, Math.floor(secs));
@@ -25,24 +27,43 @@ export function NowPlayingTab({
   dark: boolean;
 }) {
   const { t } = useTranslation();
+  const [displayPos, setDisplayPos] = useState(media.positionSecs);
+  const draggingRef = useRef(false);
+  const [dragPct, setDragPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!draggingRef.current) {
+      setDisplayPos(media.positionSecs);
+    }
+  }, [media.positionSecs, media.title]);
+
+  useEffect(() => {
+    if (!media.active || !media.playing || media.durationSecs <= 0.5) return;
+    const id = window.setInterval(() => {
+      if (draggingRef.current) return;
+      setDisplayPos((prev) => Math.min(media.durationSecs, prev + 0.25));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [media.active, media.playing, media.durationSecs]);
+
   const cardBg = dark ? "bg-[#222222]" : "bg-[#f8f9fa]";
   const btnBg = dark
     ? "bg-[#2b2b2b] hover:bg-[#383838] text-white"
-    : "bg-[#f1f1f3] hover:bg-[#e5e5e8] text-[#161616]";
+    : "bg-[#ececef] hover:bg-[#e1e1e6] text-[#161616]";
   const textPrimary = dark ? "text-white" : "text-[#161616]";
   const textMuted = dark ? "text-[#969696]" : "text-[#737373]";
 
   if (!media.active) {
     return (
       <div
-        className={`h-full rounded-2xl ${cardBg} p-5 flex items-center justify-center gap-4`}
+        className={`h-full rounded-2xl ${cardBg} p-4 flex items-center justify-center gap-4`}
       >
         <div
-          className={`size-14 rounded-2xl flex items-center justify-center shrink-0 ${
+          className={`size-12 rounded-2xl flex items-center justify-center shrink-0 ${
             dark ? "bg-[#2b2b2b]" : "bg-[#e9e9ec]"
           }`}
         >
-          <Music2 className={`size-6 ${textMuted}`} />
+          <Music2 className={`size-5 ${textMuted}`} />
         </div>
         <div className="min-w-0 max-w-xs">
           <p className={`text-sm font-medium ${textPrimary}`}>
@@ -56,10 +77,15 @@ export function NowPlayingTab({
     );
   }
 
-  const progress =
-    media.durationSecs > 0.5
-      ? Math.max(0, Math.min(1, media.positionSecs / media.durationSecs))
-      : 0;
+  const hasDuration = media.durationSecs > 0.5;
+  const computedPct = hasDuration
+    ? Math.max(0, Math.min(100, (displayPos / media.durationSecs) * 100))
+    : 0;
+  const sliderPct = dragPct ?? computedPct;
+  const shownPos =
+    dragPct !== null && hasDuration
+      ? (dragPct / 100) * media.durationSecs
+      : displayPos;
 
   const cmd = (
     action: "toggle" | "next" | "prev" | "seek_fraction" | "seek_delta",
@@ -70,116 +96,126 @@ export function NowPlayingTab({
 
   return (
     <div
-      className={`h-full rounded-2xl ${cardBg} p-4 flex flex-col justify-between gap-3`}
+      className={`h-full rounded-2xl ${cardBg} p-3 flex flex-col justify-between gap-2`}
     >
-      <div className="flex items-center gap-4 min-w-0">
-        {media.artworkDataUrl ? (
-          <img
-            src={media.artworkDataUrl}
-            alt=""
-            className="size-20 rounded-xl object-cover shrink-0"
-          />
-        ) : (
-          <div
-            className={`size-20 rounded-xl flex items-center justify-center shrink-0 ${
-              dark ? "bg-[#2b2b2b]" : "bg-[#e9e9ec]"
-            }`}
-          >
-            <Music2 className={`size-7 ${textMuted}`} />
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+      {/* Top Row: Album Thumbnail + Track Meta + Transport Controls */}
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          {media.artworkDataUrl ? (
+            <img
+              src={media.artworkDataUrl}
+              alt=""
+              className="size-[72px] rounded-xl object-cover shrink-0 shadow-xs"
+            />
+          ) : (
+            <div
+              className={`size-[72px] rounded-xl flex items-center justify-center shrink-0 ${
+                dark ? "bg-[#2b2b2b]" : "bg-[#e9e9ec]"
+              }`}
+            >
+              <Music2 className={`size-6 ${textMuted}`} />
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1">
             {media.sourceApp && (
               <span
-                className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                  dark ? "bg-[#2b2b2b] text-[#d4d4d4]" : "bg-[#e9e9ec] text-[#525252]"
+                className={`inline-block text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                  dark
+                    ? "bg-[#2b2b2b] text-[#d4d4d4]"
+                    : "bg-[#e9e9ec] text-[#525252]"
                 }`}
               >
                 {media.sourceApp}
               </span>
             )}
+            <h3 className={`text-sm font-medium truncate mt-1 ${textPrimary}`}>
+              {media.title || media.sourceApp}
+            </h3>
+            <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
+              {[media.artist, media.album].filter(Boolean).join(" — ") || "—"}
+            </p>
           </div>
-          <h3 className={`text-base font-medium truncate mt-1.5 ${textPrimary}`}>
-            {media.title || media.sourceApp}
-          </h3>
-          <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
-            {[media.artist, media.album].filter(Boolean).join(" — ") || "—"}
-          </p>
+        </div>
+
+        {/* Transport Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => cmd("seek_delta", -10)}
+            disabled={!media.canSeek}
+            className={`size-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
+            title="-10s"
+          >
+            <RotateCcw className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cmd("prev")}
+            disabled={!media.canPrev}
+            className={`size-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
+          >
+            <SkipBack className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cmd("toggle")}
+            className="size-9 rounded-full flex items-center justify-center bg-[#0066ff] text-white hover:opacity-90 transition-opacity cursor-pointer outline-none"
+          >
+            {media.playing ? (
+              <Pause className="size-4 fill-current" />
+            ) : (
+              <Play className="size-4 fill-current ml-0.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => cmd("next")}
+            disabled={!media.canNext}
+            className={`size-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
+          >
+            <SkipForward className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cmd("seek_delta", 10)}
+            disabled={!media.canSeek}
+            className={`size-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
+            title="+10s"
+          >
+            <RotateCw className="size-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Scrubber */}
-      <div className="space-y-1.5">
-        <div
-          onClick={(e) => {
-            if (!media.canSeek) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            const frac = (e.clientX - rect.left) / Math.max(1, rect.width);
-            cmd("seek_fraction", Math.max(0, Math.min(1, frac)));
+      {/* Smooth Seek Slider + Timestamps */}
+      <div className="space-y-0.5">
+        <StudioSlider
+          value={sliderPct}
+          disabled={!media.canSeek || !hasDuration}
+          dark={dark}
+          ariaLabel={media.title || media.sourceApp || "Playback"}
+          onChange={(pct, commit) => {
+            if (!hasDuration || !media.canSeek) return;
+            draggingRef.current = !commit;
+            if (commit) {
+              setDragPct(null);
+              const nextSec = (pct / 100) * media.durationSecs;
+              setDisplayPos(nextSec);
+              cmd("seek_fraction", pct / 100);
+            } else {
+              setDragPct(pct);
+            }
           }}
-          className={`h-2 rounded-full overflow-hidden ${
-            dark ? "bg-[#2b2b2b]" : "bg-[#e5e5e8]"
-          } ${media.canSeek ? "cursor-pointer" : "cursor-default"}`}
+        />
+        <div
+          className={`flex items-center justify-between text-[11px] tabular-nums ${textMuted}`}
         >
-          <div
-            className="h-full bg-[#0066ff] rounded-full transition-[width] duration-200"
-            style={{ width: `${progress * 100}%` }}
-          />
+          <span>{formatDuration(shownPos)}</span>
+          <span>
+            {hasDuration ? formatDuration(media.durationSecs) : "--:--"}
+          </span>
         </div>
-        <div className={`flex items-center justify-between text-[11px] tabular-nums ${textMuted}`}>
-          <span>{formatDuration(media.positionSecs)}</span>
-          <span>{media.durationSecs > 0.5 ? formatDuration(media.durationSecs) : "--:--"}</span>
-        </div>
-      </div>
-
-      {/* Transport Controls */}
-      <div className="flex items-center justify-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => cmd("seek_delta", -10)}
-          disabled={!media.canSeek}
-          className={`size-9 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
-          title="-10s"
-        >
-          <RotateCcw className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => cmd("prev")}
-          disabled={!media.canPrev}
-          className={`size-9 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
-        >
-          <SkipBack className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => cmd("toggle")}
-          className="size-10 rounded-full flex items-center justify-center bg-[#0066ff] text-white hover:opacity-90 transition-opacity cursor-pointer outline-none"
-        >
-          {media.playing ? (
-            <Pause className="size-4 fill-current" />
-          ) : (
-            <Play className="size-4 fill-current ml-0.5" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => cmd("next")}
-          disabled={!media.canNext}
-          className={`size-9 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
-        >
-          <SkipForward className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => cmd("seek_delta", 10)}
-          disabled={!media.canSeek}
-          className={`size-9 rounded-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer outline-none ${btnBg}`}
-          title="+10s"
-        >
-          <RotateCw className="size-4" />
-        </button>
       </div>
     </div>
   );

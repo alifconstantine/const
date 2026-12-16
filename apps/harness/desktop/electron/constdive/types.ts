@@ -1,6 +1,8 @@
 export type NotchShape = "notch" | "pill";
 export type NotchPosition = "top_left" | "top_center" | "top_right";
 export type NotchTabId =
+  | "chat"
+  | "usage"
   | "controls"
   | "media"
   | "system"
@@ -22,6 +24,8 @@ export type LiveActivityKind =
   | "coding_agents";
 
 export const ALL_NOTCH_TABS: readonly NotchTabId[] = [
+  "chat",
+  "usage",
   "controls",
   "media",
   "system",
@@ -31,6 +35,101 @@ export const ALL_NOTCH_TABS: readonly NotchTabId[] = [
   "shelf",
   "calendar",
 ] as const;
+
+export interface NotchAiUsageWindow {
+  label: string;
+  usedPercent?: number;
+  remainingPercent?: number;
+  resetsAt?: number;
+  detail?: string;
+}
+
+export interface NotchAiUsageProvider {
+  id: string;
+  name: string;
+  shortName: string;
+  connected: boolean;
+  email?: string;
+  planType?: string;
+  availableUsd?: number;
+  windows: NotchAiUsageWindow[];
+  updatedAt?: number;
+}
+
+export interface NotchAiUsageResponse {
+  providers: NotchAiUsageProvider[];
+  fetchedAt: number;
+}
+
+export type NotchChatPermissionMode =
+  | "request_review"
+  | "ask_before_changes"
+  | "full_access";
+
+export type NotchApprovalDecision = "allow_once" | "full_access" | "deny";
+
+export interface NotchChatModelOption {
+  id: string;
+  displayName: string;
+  provider?: string;
+  providerName?: string;
+  supportsThinking?: boolean;
+  thinkingLevels?: string[];
+  defaultThinkingLevel?: string;
+  inputTypes?: string[];
+}
+
+export interface NotchChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  type:
+    | "image"
+    | "video"
+    | "audio"
+    | "pdf"
+    | "markdown"
+    | "code"
+    | "document"
+    | "presentation"
+    | "spreadsheet"
+    | "other";
+  url?: string;
+  base64?: string;
+  path?: string;
+  textContent?: string;
+  pages?: number;
+}
+
+export interface NotchChatSendPayload {
+  conversationId?: string;
+  prompt: string;
+  project?: string;
+  model?: string;
+  thinkingLevel?: string;
+  mode?: NotchChatPermissionMode;
+  runIntent?: "default" | "plan" | "goal";
+  attachments?: NotchChatAttachment[];
+  editFromIndex?: number;
+}
+
+export interface NotchChatConversationSummary {
+  id: string;
+  title: string;
+  project: string;
+  model?: string;
+  mode?: NotchChatPermissionMode;
+  updatedAt: number;
+}
+
+export interface NotchChatBootstrap {
+  projects: string[];
+  activeProject: string;
+  models: NotchChatModelOption[];
+  activeModel: string;
+  defaultPermission?: NotchChatPermissionMode;
+  recentConversations: NotchChatConversationSummary[];
+}
 
 export const ALL_LIVE_ACTIVITIES: readonly LiveActivityKind[] = [
   "songs",
@@ -126,6 +225,13 @@ export interface AudioOutputDeviceState {
   isDefault: boolean;
 }
 
+export interface AppAudioSessionState {
+  pid: number;
+  name: string;
+  volumePercent: number;
+  muted: boolean;
+}
+
 export interface SystemControlsState {
   volumeSupported: boolean;
   volumePercent: number;
@@ -133,6 +239,7 @@ export interface SystemControlsState {
   micMuteSupported: boolean;
   micMuted: boolean;
   outputDevices: AudioOutputDeviceState[];
+  appSessions: AppAudioSessionState[];
   brightnessSupported: boolean;
   brightnessPercent?: number;
   wifiAvailable: boolean;
@@ -147,6 +254,8 @@ export type ConstDiveControlAction =
   | "toggle_mute"
   | "toggle_mic_mute"
   | "set_audio_output"
+  | "set_app_volume"
+  | "toggle_app_mute"
   | "set_brightness"
   | "toggle_wifi"
   | "toggle_bluetooth"
@@ -161,6 +270,7 @@ export function createDefaultSystemControlsState(): SystemControlsState {
     micMuteSupported: false,
     micMuted: false,
     outputDevices: [],
+    appSessions: [],
     brightnessSupported: false,
     wifiAvailable: false,
     bluetoothAvailable: false,
@@ -297,6 +407,8 @@ export function createDefaultConstDiveConfig(): ConstDiveConfig {
     showClockInCollapsed: true,
     detectExternalCodingAgents: false,
     tabs: {
+      chat: true,
+      usage: true,
       controls: true,
       media: true,
       system: true,

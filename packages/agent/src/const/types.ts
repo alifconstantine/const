@@ -303,6 +303,7 @@ export type ProviderDialect =
   | "anthropic-messages"
   | "google-gemini"
   | "google-gemini-cli"
+  | "google-interactions"
   | "github-copilot"
   | "custom";
 
