@@ -9,6 +9,7 @@ Const adalah ekosistem produk AI untuk membuat sesuatu, memahami materi, dan men
 | [Harness](https://harness.const.web.id)   | Workbench desktop untuk coding, riset, dan pekerjaan kreatif: percakapan, file proyek, tools, browser, dan review dalam satu tempat. | [apps/harness](apps/harness/README.md)   |
 | [Router](https://router.const.web.id)     | Gateway AI dengan API kompatibel OpenAI, model combos, API keys, kuota, kredit, dan log penggunaan.                                  | [apps/router](apps/router/README.md)     |
 | [Accounts](https://accounts.const.web.id) | Identitas dan sign-in bersama untuk layanan Const serta alur OAuth integrasi yang didukung.                                          | [apps/accounts](apps/accounts/README.md) |
+| [Translations](https://const.web.id)      | Penerjemah real-time lokal-pertama (teks, suara simultan, subtitle layar) terintegrasi dengan Const Accounts dan Const Router.       | [apps/translations](apps/translations/README.md) |
 | [Const](https://const.web.id)             | Portal pengenalan ekosistem.                                                                                                         | [apps/landing](apps/landing/README.md)   |
 
 Harness menyimpan workspace secara lokal. Penggunaan model, tools, dan layanan yang terhubung tetap dapat mengirim konteks ke penyedia terkait.

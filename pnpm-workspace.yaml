@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "apps/harness/*"
+  - "apps/translations/*"
   - "packages/*"
 allowBuilds:
   '@google/genai': true
