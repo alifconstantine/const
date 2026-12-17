@@ -11,14 +11,7 @@ import { I18nProvider } from "./lib/i18n";
 import { initializeSkillStorage } from "./lib/skills/skills-service";
 import "./index.css";
 
-const surfaceParam =
-  typeof window !== "undefined"
-    ? new URLSearchParams(window.location.search).get("surface")
-    : null;
-const isNotchSurface = surfaceParam === "constdive-notch";
-
 const App = lazy(() => import("./App"));
-const NotchApp = lazy(() => import("./components/constdive/NotchApp"));
 
 const cleanups: Array<() => void> = [];
 if (import.meta.env.DEV && typeof PerformanceObserver !== "undefined") cleanups.push(installReactMeasureCleanup());
@@ -33,18 +26,14 @@ window.addEventListener("unhandledrejection", (e) => {
   console.error("[Desktop Unhandled Rejection]", e.reason);
 });
 
-if (isNotchSurface) {
-  document.documentElement.classList.add("constdive-surface");
-} else {
-  // Initialize system theme listener & seed agent skills catalog
-  try {
-    initThemeListener();
-  } catch (err) {
-    console.warn("Failed to initialize theme listener:", err);
-  }
-
-  initializeSkillStorage().catch((err) => console.warn("Failed to initialize skills on startup:", err));
+// Initialize system theme listener & seed agent skills catalog
+try {
+  initThemeListener();
+} catch (err) {
+  console.warn("Failed to initialize theme listener:", err);
 }
+
+initializeSkillStorage().catch((err) => console.warn("Failed to initialize skills on startup:", err));
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -134,22 +123,14 @@ const rootElement = document.getElementById("root");
 if (rootElement) {
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>
-      {isNotchSurface ? (
+      <AppErrorBoundary>
         <I18nProvider>
           <Suspense fallback={null}>
-            <NotchApp />
+            <App />
+            <Toaster position="bottom-right" />
           </Suspense>
         </I18nProvider>
-      ) : (
-        <AppErrorBoundary>
-          <I18nProvider>
-            <Suspense fallback={null}>
-              <App />
-              <Toaster position="bottom-right" />
-            </Suspense>
-          </I18nProvider>
-        </AppErrorBoundary>
-      )}
+      </AppErrorBoundary>
     </React.StrictMode>
   );
 }

@@ -27,7 +27,6 @@ import {
   Play,
   Pencil,
   Trash2,
-  PanelTop,
 } from "lucide-react";
 import { useKeyboardShortcuts, type ShortcutItem } from "../lib/shortcuts";
 import type { UserProfile } from "./sidebar";
@@ -54,17 +53,6 @@ import { ModelSettings } from "./settings/model-settings";
 import { MemorySettings } from "./settings/memory-settings";
 import { ComputerUseSettings } from "./settings/computer-use-settings";
 import { McpSettings } from "./settings/mcp-settings";
-import {
-  ConstDiveOverviewSettings,
-  ConstDiveAppearanceSettings,
-  ConstDiveActivitiesSettings,
-  ConstDiveModulesSettings,
-} from "./settings/constdive";
-import {
-  createDefaultConstDiveConfig,
-  type ConstDiveConfig,
-  type NotchSnapshot,
-} from "../../electron/constdive/types";
 
 import { UsageStatsView } from "./settings/usage-stats-view";
 import { ProfileSettings } from "./settings/profile-settings";
@@ -114,7 +102,6 @@ export function SettingsView({
     if (initialTab === "user" || initialTab === "account") return "profile";
     if (initialTab === "data-and-stats" || initialTab === "usage")
       return "usage-stats";
-    if (initialTab === "notch") return "constdive-notch";
     return initialTab || "general";
   }, [initialTab]);
 
@@ -186,62 +173,6 @@ export function SettingsView({
       previousFocus?.focus();
     };
   }, [open, onClose, onBackToWorkspace]);
-
-  // ConstDive Notch settings state
-  const [constDiveConfig, setConstDiveConfig] = useState<ConstDiveConfig>(() =>
-    createDefaultConstDiveConfig(),
-  );
-  const [constDiveSnapshot, setConstDiveSnapshot] =
-    useState<NotchSnapshot | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const api = window.electron?.constdive;
-    if (!api) return;
-    let cancelled = false;
-    void api.getConfig().then((cfg) => {
-      if (!cancelled && cfg) setConstDiveConfig(cfg);
-    });
-    void api.getSnapshot().then((snap) => {
-      if (!cancelled && snap) setConstDiveSnapshot(snap);
-    });
-    const offCfg = api.onConfigUpdated((cfg) => {
-      if (!cancelled && cfg) setConstDiveConfig(cfg);
-    });
-    const offSnap = api.onSnapshot((snap) => {
-      if (!cancelled && snap) setConstDiveSnapshot(snap);
-    });
-    return () => {
-      cancelled = true;
-      offCfg?.();
-      offSnap?.();
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (
-      !constDiveConfig.enabled &&
-      (activeTab === "constdive-notch" ||
-        activeTab === "constdive-activities" ||
-        activeTab === "constdive-modules")
-    ) {
-      setActiveTab("constdive");
-    }
-  }, [constDiveConfig.enabled, activeTab]);
-
-  const handleUpdateConstDiveConfig = useCallback(
-    async (patch: Partial<ConstDiveConfig>) => {
-      const api = window.electron?.constdive;
-      if (!api) return;
-      const next = await api.updateConfig(patch);
-      if (next) setConstDiveConfig(next);
-    },
-    [],
-  );
-
-  const handleRefreshConstDiveSensors = useCallback(async () => {
-    await window.electron?.constdive?.refreshSensors?.();
-  }, []);
 
   // Appearance & Theme settings
   const { t, language, setLanguage } = useTranslation();
@@ -667,7 +598,6 @@ export function SettingsView({
       label: t("settings.agentCapabilities"),
       items: [
         { id: "computer-use", label: t("settings.computerUse"), icon: Monitor },
-        { id: "constdive", label: t("constDive.navTitle"), icon: PanelTop },
         { id: "memory", label: t("settings.memory"), icon: Brain },
         { id: "subagents", label: t("settings.subagents"), icon: Bot },
         { id: "mcp-servers", label: t("settings.mcpServers"), icon: Cable },
@@ -681,23 +611,10 @@ export function SettingsView({
     },
   ];
 
-  const constDiveSubItems = useMemo(
-    () =>
-      constDiveConfig.enabled
-        ? [
-            { id: "constdive-notch", label: t("constDive.navAppearance") },
-            { id: "constdive-activities", label: t("constDive.navActivities") },
-            { id: "constdive-modules", label: t("constDive.navModules") },
-          ]
-        : [],
-    [constDiveConfig.enabled, t],
-  );
-
   const tabTitle =
     navCategories
       .flatMap((category) => category.items)
       .find((item) => item.id === activeTab)?.label ||
-    constDiveSubItems.find((item) => item.id === activeTab)?.label ||
     t("settings.title");
 
   if (!open) return null;
@@ -759,37 +676,7 @@ export function SettingsView({
                               )}
                             />
                             <span className="truncate flex-1">{item.label}</span>
-                            {item.id === "constdive" && constDiveConfig.enabled && (
-                              <span
-                                className="size-1.5 rounded-full bg-[#0066ff] shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
                           </button>
-
-                          {item.id === "constdive" && constDiveSubItems.length > 0 && (
-                            <div className="flex flex-col gap-0.5 pl-6 pt-0.5">
-                              {constDiveSubItems.map((sub) => {
-                                const subActive = activeTab === sub.id;
-                                return (
-                                  <button
-                                    key={sub.id}
-                                    type="button"
-                                    onClick={() => setActiveTab(sub.id)}
-                                    aria-current={subActive ? "page" : undefined}
-                                    className={cn(
-                                      "settings-nav-item w-full flex items-center px-2.5 py-1.5 rounded-[8px] text-xs transition-colors cursor-pointer text-left outline-none focus:outline-none",
-                                      subActive
-                                        ? "bg-neutral-200/80 dark:bg-[#383838] text-neutral-900 dark:text-white font-medium"
-                                        : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/50 dark:hover:bg-white/5",
-                                    )}
-                                  >
-                                    <span className="truncate">{sub.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -1424,31 +1311,6 @@ export function SettingsView({
             ) : activeTab === "computer-use" ? (
               /* Computer Use & Browser Settings View                      */
               <ComputerUseSettings />
-            ) : activeTab === "constdive" ? (
-              <ConstDiveOverviewSettings
-                config={constDiveConfig}
-                snapshot={constDiveSnapshot}
-                onUpdate={handleUpdateConstDiveConfig}
-                onNavigate={(tab) => setActiveTab(tab)}
-                onRefreshSensors={handleRefreshConstDiveSensors}
-              />
-            ) : activeTab === "constdive-notch" ? (
-              <ConstDiveAppearanceSettings
-                config={constDiveConfig}
-                onUpdate={handleUpdateConstDiveConfig}
-              />
-            ) : activeTab === "constdive-activities" ? (
-              <ConstDiveActivitiesSettings
-                config={constDiveConfig}
-                snapshot={constDiveSnapshot}
-                onUpdate={handleUpdateConstDiveConfig}
-                onRefreshSensors={handleRefreshConstDiveSensors}
-              />
-            ) : activeTab === "constdive-modules" ? (
-              <ConstDiveModulesSettings
-                config={constDiveConfig}
-                onUpdate={handleUpdateConstDiveConfig}
-              />
             ) : activeTab === "mcp-servers" ? (
               <McpSettings workspacePath={currentProject} />
             ) : activeTab === "plugins" ? (

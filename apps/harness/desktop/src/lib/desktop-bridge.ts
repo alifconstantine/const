@@ -609,135 +609,18 @@ export function createDesktopBridge(
           ipcRenderer.removeListener("remote:status-changed", handler);
       },
     },
-    constdive: {
-      getConfig: () => ipcRenderer.invoke("constdive:get-config"),
-      updateConfig: (
-        patch: Partial<import("../../electron/constdive/types").ConstDiveConfig>,
-      ) => ipcRenderer.invoke("constdive:update-config", patch),
-      getSnapshot: () => ipcRenderer.invoke("constdive:get-snapshot"),
-      setInteractive: (interactive: boolean) =>
-        ipcRenderer.invoke("constdive:set-interactive", interactive),
-      openSettings: (tab?: string) =>
-        ipcRenderer.invoke("constdive:open-settings", tab),
-      mediaCommand: (
-        action: "toggle" | "next" | "prev" | "seek_fraction" | "seek_delta",
-        value?: number,
-      ) => ipcRenderer.invoke("constdive:media-command", action, value),
-      controlCommand: (
-        action: import("../../electron/constdive/types").ConstDiveControlAction,
-        value?: number,
-        target?: string,
-      ) => ipcRenderer.invoke("constdive:control-command", action, value, target),
-      setSystemMonitor: (enabled: boolean) =>
-        ipcRenderer.invoke("constdive:set-system-monitor", enabled),
-      addNote: (text: string) =>
-        ipcRenderer.invoke("constdive:notes-add", text),
-      toggleNote: (id: string) =>
-        ipcRenderer.invoke("constdive:notes-toggle", id),
-      deleteNote: (id: string) =>
-        ipcRenderer.invoke("constdive:notes-delete", id),
-      copyClipboard: (text: string) =>
-        ipcRenderer.invoke("constdive:clipboard-copy", text),
-      deleteClipboard: (id: string) =>
-        ipcRenderer.invoke("constdive:clipboard-delete", id),
-      clearClipboard: () => ipcRenderer.invoke("constdive:clipboard-clear"),
-      addShelfPaths: (paths: string[]) =>
-        ipcRenderer.invoke("constdive:shelf-add", paths),
-      removeShelfItem: (id: string) =>
-        ipcRenderer.invoke("constdive:shelf-remove", id),
-      clearShelf: () => ipcRenderer.invoke("constdive:shelf-clear"),
-      openShelfItem: (filePath: string) =>
-        ipcRenderer.invoke("constdive:shelf-open", filePath),
-      revealShelfItem: (filePath: string) =>
-        ipcRenderer.invoke("constdive:shelf-reveal", filePath),
-      addCalendarEvent: (input: {
-        date: string;
-        time?: string;
-        title: string;
-      }) => ipcRenderer.invoke("constdive:calendar-add", input),
-      deleteCalendarEvent: (id: string) =>
-        ipcRenderer.invoke("constdive:calendar-delete", id),
-      importIcs: (filePath?: string) =>
-        ipcRenderer.invoke("constdive:calendar-import-ics", filePath),
-      dismissActivity: () => ipcRenderer.invoke("constdive:dismiss-activity"),
-      respondApproval: (payload: {
-        conversationId: string;
-        approvalId: string;
-        decision: "allow_once" | "full_access" | "deny";
-        feedback?: string;
-      }) => ipcRenderer.invoke("constdive:respond-approval", payload),
-      focusConversation: (conversationId: string) =>
-        ipcRenderer.invoke("constdive:focus-conversation", conversationId),
-      openOsSettings: (target: "wifi" | "bluetooth") =>
-        ipcRenderer.invoke("constdive:open-os-settings", target),
-      refreshSensors: () => ipcRenderer.invoke("constdive:refresh-sensors"),
-      getAiUsage: (forceRefresh?: boolean) =>
-        ipcRenderer.invoke("constdive:get-ai-usage", Boolean(forceRefresh)),
-      getChatBootstrap: () => ipcRenderer.invoke("constdive:chat-bootstrap"),
-      chatSend: (
-        payload: import("../../electron/constdive/types").NotchChatSendPayload,
-      ) => ipcRenderer.invoke("constdive:chat-send", payload),
-      chatAbort: (conversationId: string) =>
-        ipcRenderer.invoke("constdive:chat-abort", conversationId),
-      chatAnswerQuestion: (toolCallId: string, answer: unknown) =>
-        ipcRenderer.invoke("constdive:chat-answer-question", toolCallId, answer),
-      chatBrowseProject: () =>
-        ipcRenderer.invoke("constdive:chat-browse-project"),
-      onAiUsageUpdated: (callback: () => void) => {
-        const handler = () => callback();
-        ipcRenderer.on("constdive:ai-usage-updated", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:ai-usage-updated", handler);
-      },
-      onSnapshot: (
-        callback: (
-          snapshot: import("../../electron/constdive/types").NotchSnapshot,
-        ) => void,
-      ) => {
-        const handler = (_event: any, snapshot: any) => callback(snapshot);
-        ipcRenderer.on("constdive:snapshot-updated", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:snapshot-updated", handler);
-      },
-      onConfigUpdated: (
-        callback: (
-          config: import("../../electron/constdive/types").ConstDiveConfig,
-        ) => void,
-      ) => {
-        const handler = (_event: any, config: any) => callback(config);
-        ipcRenderer.on("constdive:config-updated", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:config-updated", handler);
-      },
-      onOpenSettingsTab: (callback: (tab: string) => void) => {
-        const handler = (_event: any, tab: string) => callback(tab);
-        ipcRenderer.on("constdive:open-settings-tab", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:open-settings-tab", handler);
-      },
-      onFocusConversation: (callback: (conversationId: string) => void) => {
-        const handler = (_event: any, conversationId: string) =>
-          callback(conversationId);
-        ipcRenderer.on("constdive:focus-conversation-ui", handler);
-        return () =>
-          ipcRenderer.removeListener(
-            "constdive:focus-conversation-ui",
-            handler,
-          );
-      },
-      onThemeUpdated: (callback: (theme: "dark" | "light") => void) => {
-        const handler = (_event: any, theme: "dark" | "light") =>
-          callback(theme);
-        ipcRenderer.on("constdive:theme-updated", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:theme-updated", handler);
-      },
-      onLanguageUpdated: (callback: (lang: string) => void) => {
-        const handler = (_event: any, lang: string) => callback(lang);
-        ipcRenderer.on("constdive:language-updated", handler);
-        return () =>
-          ipcRenderer.removeListener("constdive:language-updated", handler);
-      },
+    onOpenSettingsTab: (callback: (tab: string) => void) => {
+      const handler = (_event: any, tab: string) => callback(tab);
+      ipcRenderer.on("harness:open-settings-tab", handler);
+      return () =>
+        ipcRenderer.removeListener("harness:open-settings-tab", handler);
+    },
+    onFocusConversation: (callback: (conversationId: string) => void) => {
+      const handler = (_event: any, conversationId: string) =>
+        callback(conversationId);
+      ipcRenderer.on("harness:focus-conversation-ui", handler);
+      return () =>
+        ipcRenderer.removeListener("harness:focus-conversation-ui", handler);
     },
   };
 }

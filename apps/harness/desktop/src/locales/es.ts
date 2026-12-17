@@ -1,12 +1,10 @@
 import { mcpTranslations } from "./mcp";
-import { constDiveTranslations } from "./constdive";
 import { updateStrings } from "../../../shared/updates/strings";
 import type { TranslationDictionary } from "./types";
 
 export const es: TranslationDictionary = {
   updates: updateStrings("es"),
   mcp: mcpTranslations.es,
-  constDive: constDiveTranslations.es,
   activity: {
     title: "Actividad",
     jobs: "Procesos en segundo plano",

@@ -61,13 +61,6 @@ body,
   font-size: var(--ui-font-size, 16px);
 }
 
-html.constdive-surface,
-html.constdive-surface body,
-html.constdive-surface #root {
-  background: transparent !important;
-  background-color: transparent !important;
-}
-
 pre,
 code,
 .code-block,
@@ -124,29 +117,6 @@ div[data-openui-devtools-auto-mount],
   animation: modelPopoverSlideDown 180ms cubic-bezier(0.4, 0, 1, 1) forwards !important;
   pointer-events: none !important;
   will-change: transform, opacity;
-}
-
-@keyframes constdive-eq {
-  0%,
-  100% {
-    transform: scaleY(0.28);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-.constdive-eq-bar {
-  transform-origin: bottom;
-  animation: constdive-eq var(--eq-dur, 0.72s) ease-in-out infinite;
-  animation-delay: var(--eq-delay, 0s);
-  will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .constdive-eq-bar {
-    animation: none !important;
-  }
 }
 
 

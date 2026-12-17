@@ -606,8 +606,8 @@ export function AuthenticatedContent({
   };
 
   useEffect(() => {
-    const offSettings = window.electron?.constdive?.onOpenSettingsTab?.((tab) => {
-      handleOpenSettings(tab || "constdive");
+    const offSettings = window.electron?.onOpenSettingsTab?.((tab) => {
+      handleOpenSettings(tab || "general");
     });
     return () => {
       offSettings?.();
@@ -4254,7 +4254,7 @@ export function AuthenticatedContent({
   handleSelectConversationRef.current = handleSelectConversation;
 
   useEffect(() => {
-    const offFocus = window.electron?.constdive?.onFocusConversation?.((id) => {
+    const offFocus = window.electron?.onFocusConversation?.((id) => {
       if (id) void handleSelectConversationRef.current?.(id);
     });
     return () => {
