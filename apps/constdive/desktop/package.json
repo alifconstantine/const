@@ -1,0 +1,47 @@
+{
+  "name": "@const/constdive-desktop",
+  "version": "0.1.0",
+  "description": "ConstDive — Standalone Desktop Notch, Multi-Agent Hub & Skydive Assistant",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "check-types": "tsc --noEmit",
+    "test": "tsx --test electron/constdive/constdive.test.ts electron/cli-agents.test.ts electron/cli-chat-runner.test.ts electron/harness-bridge-client.test.ts electron/skydive/native-engine.test.ts electron/skydive/model-manager.test.ts electron/skydive/safety-gate.test.ts electron/skydive/instant-commands.test.ts electron/skydive/brain.test.ts electron/skydive/drawing.test.ts electron/skydive/config-store.test.ts electron/skydive/action-logger.test.ts electron/skydive/app-opener.test.ts",
+    "build:native": "cargo build --release --manifest-path native/win-notch-sensors/Cargo.toml",
+    "build:skydive": "cargo build --release --manifest-path native/win-skydive-engine/Cargo.toml"
+  },
+  "dependencies": {
+    "@const/ui": "workspace:*",
+    "@openuidev/lang-core": "1.0.1",
+    "@openuidev/react-lang": "1.0.1",
+    "@openuidev/react-ui": "0.18.1",
+    "@thesvg/react": "^3.3.13",
+    "dompurify": "3.4.17",
+    "lucide-react": "^1.16.0",
+    "marked": "18.0.5",
+    "motion": "^13.4.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sherpa-onnx-node": "2.0.4",
+    "sonner": "^2.0.8",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@const/typescript-config": "workspace:*",
+    "@types/node": "^22.13.9",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^44.1.1",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tailwindcss-animate": "^1.0.7",
+    "tsx": "4.20.6",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-electron": "^1.1.2"
+  }
+}

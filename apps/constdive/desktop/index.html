@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en" class="dark h-full w-full overflow-hidden">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: local-media:; media-src 'self' data: blob: local-media:; connect-src 'self' https://accounts.const.web.id https://router.const.web.id;"
+    />
+    <link rel="icon" type="image/svg+xml" href="./constdive-logo-dark-transparent.svg" />
+    <title>ConstDive</title>
+  </head>
+  <body class="h-full w-full overflow-hidden bg-background text-foreground antialiased font-sans">
+    <div id="root" class="h-full w-full overflow-hidden"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

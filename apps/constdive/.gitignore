@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.turbo/
+*.tsbuildinfo
+native/*/target/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env*.local
