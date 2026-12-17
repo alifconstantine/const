@@ -1,0 +1,71 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@import "@const/ui/globals.css";
+@import "@openuidev/react-ui/styles/index.css";
+
+.message-actions button:focus-visible {
+  outline: 1px solid #969696;
+  outline-offset: 2px;
+}
+
+:root {
+  --ui-font-size: 16px;
+  --code-font-size: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: var(--ui-font-size, 16px);
+}
+
+html.constdive-surface,
+html.constdive-surface body,
+html.constdive-surface #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+pre,
+code,
+.code-block,
+[data-code-block] {
+  font-size: var(--code-font-size, 12px);
+}
+
+/* Suppress OpenUI Devtools floating inspector widget */
+[data-openui-devtools-auto-mount],
+div[data-openui-devtools-auto-mount],
+.openui-devtools,
+[data-openui-inspect] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+@keyframes constdive-eq {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.constdive-eq-bar {
+  transform-origin: bottom;
+  animation: constdive-eq var(--eq-dur, 0.72s) ease-in-out infinite;
+  animation-delay: var(--eq-delay, 0s);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .constdive-eq-bar {
+    animation: none !important;
+  }
+}
